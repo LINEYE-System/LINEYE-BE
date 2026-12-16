@@ -2,7 +2,6 @@
 -- 외부 API id는 문자열로 직렬화. runId=eventId 채택안.
 -- program_key는 고정 설비 설정에서 해석하는 설계안(A00 요청에는 없음).
 -- 이 파일은 신규 빈 DB용. 기존 DB migration 아님.
-BEGIN;
 CREATE TABLE member (
  id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
  login_id varchar(60) UNIQUE NOT NULL, password_hash text NOT NULL,
@@ -138,7 +137,6 @@ CREATE INDEX idx_quality_event_product ON quality_event(product_id,occurred_at D
 CREATE INDEX idx_ai_incident ON ai_analysis(incident_id,created_at DESC);
 CREATE INDEX idx_command_machine ON machine_command(machine_id,requested_at DESC);
 INSERT INTO machine(id,name) SELECT 'M'||lpad(n::text,2,'0'), n||'호기' FROM generate_series(1,8) AS n;
-COMMIT;
 -- Service transaction invariants (not expressible by single CHECK):
 -- A00 same eventId+canonical payload hash => return existing result, no side effects.
 -- A00 verify machine/product/mode/session match; atomically insert run/steps/SPC/alerts/product changes.
