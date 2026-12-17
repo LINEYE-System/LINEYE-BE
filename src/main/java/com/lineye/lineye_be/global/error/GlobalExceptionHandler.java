@@ -1,5 +1,6 @@
 package com.lineye.lineye_be.global.error;
 
+import java.nio.file.AccessDeniedException;
 import java.util.List;
 
 import org.slf4j.Logger;
@@ -55,6 +56,11 @@ public class GlobalExceptionHandler {
     public ResponseEntity<ErrorResponse> handleUnexpected(Exception e) {
         log.error("Unhandled exception", e);
         return build(ErrorCode.INTERNAL_ERROR, ErrorCode.INTERNAL_ERROR.defaultMessage(), List.of());
+    }
+
+    @ExceptionHandler(AccessDeniedException.class)
+    public ResponseEntity<ErrorResponse> handleAccessDenied(AccessDeniedException e) {
+        return build(ErrorCode.FORBIDDEN, ErrorCode.FORBIDDEN.defaultMessage(), List.of());
     }
 
     private ResponseEntity<ErrorResponse> build(ErrorCode code, String message,
