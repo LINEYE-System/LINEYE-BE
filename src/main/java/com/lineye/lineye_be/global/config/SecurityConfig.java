@@ -25,7 +25,7 @@ public class SecurityConfig {
             @Qualifier("handlerExceptionResolver") HandlerExceptionResolver resolver) throws Exception {
         http
                 // 설비 API는 쿠키 쓰지 않으므로 CSRF 검사에서 제외
-                .csrf(csrf -> csrf.ignoringRequestMatchers("/api/vi/ingest/**"))
+                .csrf(csrf -> csrf.ignoringRequestMatchers("/api/v1/ingest/**"))
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers(HttpMethod.GET, "/api/v1/auth/csrf").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/v1/auth/signup", "/api/v1/auth/login").permitAll()
