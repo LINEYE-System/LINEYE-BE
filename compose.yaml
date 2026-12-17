@@ -1,21 +1,22 @@
 services:
-  postgres:
-    image: postgres:16
-    container_name: lineye-postgres
+  mysql:
+    image: mysql:8.4
+    container_name: lineye-mysql
     environment:
-      POSTGRES_DB: ${DB_NAME:-lineye}
-      POSTGRES_USER: ${DB_USERNAME:-lineye}
-      POSTGRES_PASSWORD: ${DB_PASSWORD:-lineye}
+      MYSQL_DATABASE: ${DB_NAME:-lineye}
+      MYSQL_USER: ${DB_USERNAME:-lineye}
+      MYSQL_PASSWORD: ${DB_PASSWORD:-lineye}
+      MYSQL_ROOT_PASSWORD: ${DB_ROOT_PASSWORD:-lineye}
       TZ: Asia/Seoul
     ports:
-      - "${DB_PORT:-5432}:5432"
+      - "${DB_PORT:-3307}:3306"
     volumes:
-      - lineye-pgdata:/var/lib/postgresql/data
+      - lineye-mysql-data:/var/lib/mysql
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      test: [ "CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -u$${MYSQL_USER} -p$${MYSQL_PASSWORD} --silent" ]
       interval: 5s
       timeout: 3s
-      retries: 10
+      retries: 20
 
 volumes:
-  lineye-pgdata:
+  lineye-mysql-data:
