@@ -82,7 +82,7 @@ class AuthRefreshLogoutTest {
                 .andExpect(header().string(HttpHeaders.SET_COOKIE, containsString("HttpOnly")))
                 .andReturn();
 
-        String newToken = result.getResponse().getCookie(AuthController.REFRESH_COOKIE).getValue();
+        String newToken = result.getResponse().getCookie(RefreshTokenCookie.NAME).getValue();
         assertThat(newToken).isNotEqualTo(oldToken);
         assertThat(refreshTokenMapper.findByTokenHash(tokenService.hash(oldToken))).isEmpty();
         assertThat(refreshTokenMapper.findByTokenHash(tokenService.hash(newToken))).isPresent();
@@ -141,7 +141,7 @@ class AuthRefreshLogoutTest {
         String token = loginAndGetRefreshToken();
 
         mockMvc.perform(post("/api/v1/auth/refresh")
-                        .cookie(new Cookie(AuthController.REFRESH_COOKIE, token))
+                        .cookie(new Cookie(RefreshTokenCookie.NAME, token))
                         .header(HttpHeaders.AUTHORIZATION, "Bearer expired.or.invalid"))
                 .andExpect(status().isOk());
     }
@@ -150,7 +150,7 @@ class AuthRefreshLogoutTest {
     void 로그아웃하면_토큰을_지우고_쿠키를_삭제한다() throws Exception {
         String token = loginAndGetRefreshToken();
 
-        mockMvc.perform(post("/api/v1/auth/logout").cookie(new Cookie(AuthController.REFRESH_COOKIE, token)))
+        mockMvc.perform(post("/api/v1/auth/logout").cookie(new Cookie(RefreshTokenCookie.NAME, token)))
                 .andExpect(status().isNoContent())
                 .andExpect(header().string(HttpHeaders.SET_COOKIE, containsString("Max-Age=0")))
                 .andExpect(header().string(HttpHeaders.SET_COOKIE, containsString("Path=/api/v1/auth")));
@@ -173,11 +173,11 @@ class AuthRefreshLogoutTest {
                                 """))
                 .andExpect(status().isOk())
                 .andReturn();
-        return result.getResponse().getCookie(AuthController.REFRESH_COOKIE).getValue();
+        return result.getResponse().getCookie(RefreshTokenCookie.NAME).getValue();
     }
 
     private ResultActions refresh(String refreshToken) throws Exception {
         return mockMvc.perform(post("/api/v1/auth/refresh")
-                .cookie(new Cookie(AuthController.REFRESH_COOKIE, refreshToken)));
+                .cookie(new Cookie(RefreshTokenCookie.NAME, refreshToken)));
     }
 }
