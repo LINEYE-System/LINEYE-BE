@@ -1,11 +1,18 @@
 package com.lineye.lineye_be.member.controller;
 
+import com.lineye.lineye_be.global.config.JwtProperties;
+import com.lineye.lineye_be.member.dto.IssuedTokens;
+import com.lineye.lineye_be.member.dto.LoginRequest;
+import com.lineye.lineye_be.member.dto.LoginResponse;
 import com.lineye.lineye_be.member.dto.SignupRequest;
 import com.lineye.lineye_be.member.dto.SignupResponse;
 import com.lineye.lineye_be.member.service.AuthService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseCookie;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
 @RestController
@@ -13,11 +20,34 @@ import org.springframework.web.bind.annotation.*;
 @RequiredArgsConstructor
 public class AuthController {
 
+    // 리프레시 쿠키 이름과 경로 (인증 API에만 쿠키가 붙도록 경로를 좁힌다)
+    static final String REFRESH_COOKIE = "refresh_token";
+    private static final String REFRESH_COOKIE_PATH = "/api/v1/auth";
+
     private final AuthService authService;
+    private final JwtProperties jwtProperties;
 
     @PostMapping("/signup")
     @ResponseStatus(HttpStatus.CREATED)
     public SignupResponse signup(@Valid @RequestBody SignupRequest request) {
         return authService.signup(request);
+    }
+
+    @PostMapping("/login")
+    public ResponseEntity<LoginResponse> login(@Valid @RequestBody LoginRequest request) {
+        IssuedTokens tokens = authService.login(request);
+        return ResponseEntity.ok()
+                .header(HttpHeaders.SET_COOKIE, refreshCookie(tokens.refreshToken()).toString())
+                .body(LoginResponse.from(tokens));
+    }
+
+    private ResponseCookie refreshCookie(String refreshToken) {
+        return ResponseCookie.from(REFRESH_COOKIE, refreshToken)
+                .httpOnly(true)
+                .secure(jwtProperties.refreshCookieSecure())
+                .sameSite("Strict")
+                .path(REFRESH_COOKIE_PATH)
+                .maxAge(jwtProperties.refreshTokenTtl())
+                .build();
     }
 }
