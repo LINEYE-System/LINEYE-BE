@@ -4,6 +4,7 @@ import com.lineye.lineye_be.global.config.JwtProperties;
 import com.lineye.lineye_be.member.dto.IssuedTokens;
 import com.lineye.lineye_be.member.dto.LoginRequest;
 import com.lineye.lineye_be.member.dto.LoginResponse;
+import com.lineye.lineye_be.member.dto.RefreshResponse;
 import com.lineye.lineye_be.member.dto.SignupRequest;
 import com.lineye.lineye_be.member.dto.SignupResponse;
 import com.lineye.lineye_be.member.service.AuthService;
@@ -41,6 +42,24 @@ public class AuthController {
                 .body(LoginResponse.from(tokens));
     }
 
+    @PostMapping("/refresh")
+    public ResponseEntity<RefreshResponse> refresh(
+            @CookieValue(name = REFRESH_COOKIE, required = false) String refreshToken) {
+        IssuedTokens tokens = authService.refresh(refreshToken);
+        return ResponseEntity.ok()
+                .header(HttpHeaders.SET_COOKIE, refreshCookie(tokens.refreshToken()).toString())
+                .body(new RefreshResponse(tokens.accessToken()));
+    }
+
+    @PostMapping("/logout")
+    public ResponseEntity<Void> logout(
+            @CookieValue(name = REFRESH_COOKIE, required = false) String refreshToken) {
+        authService.logout(refreshToken);
+        return ResponseEntity.noContent()
+                .header(HttpHeaders.SET_COOKIE, expiredRefreshCookie().toString())
+                .build();
+    }
+
     private ResponseCookie refreshCookie(String refreshToken) {
         return ResponseCookie.from(REFRESH_COOKIE, refreshToken)
                 .httpOnly(true)
@@ -48,6 +67,17 @@ public class AuthController {
                 .sameSite("Strict")
                 .path(REFRESH_COOKIE_PATH)
                 .maxAge(jwtProperties.refreshTokenTtl())
+                .build();
+    }
+
+    // 같은 이름·경로에 Max-Age=0을 보내면 브라우저가 쿠키를 지운다
+    private ResponseCookie expiredRefreshCookie() {
+        return ResponseCookie.from(REFRESH_COOKIE, "")
+                .httpOnly(true)
+                .secure(jwtProperties.refreshCookieSecure())
+                .sameSite("Strict")
+                .path(REFRESH_COOKIE_PATH)
+                .maxAge(0)
                 .build();
     }
 }

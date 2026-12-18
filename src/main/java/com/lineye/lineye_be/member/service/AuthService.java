@@ -59,6 +59,39 @@ public class AuthService {
         return issueTokens(member);
     }
 
+    @Transactional
+    public IssuedTokens refresh(String refreshToken) {
+        if (refreshToken == null || refreshToken.isBlank()) {
+            throw new BusinessException(ErrorCode.UNAUTHENTICATED);
+        }
+        String tokenHash = tokenService.hash(refreshToken);
+
+        // 없는 토큰(로그아웃·이미 교체됨)이거나 만료된 토큰이면 401
+        RefreshToken saved = refreshTokenMapper.findByTokenHash(tokenHash)
+                .filter(token -> token.getExpiresAt().isAfter(OffsetDateTime.now()))
+                .orElseThrow(() -> new BusinessException(ErrorCode.UNAUTHENTICATED));
+
+        // 쓴 토큰은 바로 지운다. 동시에 같은 토큰이 오면 한 요청만 1을 받는다
+        if (refreshTokenMapper.deleteByTokenHash(tokenHash) != 1) {
+            throw new BusinessException(ErrorCode.UNAUTHENTICATED);
+        }
+
+        // 역할은 토큰이 아니라 DB의 최신 값으로 다시 넣는다. 비활성 회원이면 401
+        Member member = memberMapper.findById(saved.getMemberId())
+                .filter(Member::isActive)
+                .orElseThrow(() -> new BusinessException(ErrorCode.UNAUTHENTICATED));
+
+        return issueTokens(member);
+    }
+
+    @Transactional
+    public void logout(String refreshToken) {
+        // 쿠키가 없거나 이미 지워진 토큰이어도 그대로 성공(204) 처리한다
+        if (refreshToken != null && !refreshToken.isBlank()) {
+            refreshTokenMapper.deleteByTokenHash(tokenService.hash(refreshToken));
+        }
+    }
+
     // 새 리프레시 토큰을 DB에 해시로 저장하고, 액세스 토큰과 함께 돌려준다
     private IssuedTokens issueTokens(Member member) {
         String refreshToken = tokenService.createRefreshToken();
