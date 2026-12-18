@@ -54,6 +54,7 @@ docker compose ps             # STATUS가 healthy인지 확인
 
 - 회원가입(A26)은 항상 PRODUCTION으로 가입됩니다. QUALITY는 DB에서 직접 부여합니다.
   `UPDATE member SET role = 'QUALITY' WHERE login_id = '아이디';` (다음 토큰 재발급부터 반영)
+- 탈퇴 기능은 새로 가입한 계정으로 시험합니다. 테스트 계정을 탈퇴시켰다면 `UPDATE member SET active = true WHERE login_id = '아이디';`로 되돌립니다.
 
 ### DB 초기화
 
@@ -75,6 +76,20 @@ docker compose up -d
 - **리프레시 토큰(7일)**: `refresh_token` 쿠키(HttpOnly, SameSite=Strict, Path=/api/v1/auth)로 오가며, DB에는 SHA-256 해시만 저장합니다. 재발급할 때마다 새 토큰으로 바뀌고, 쓴 토큰은 다시 쓸 수 없습니다.
 - 화면에서는 401을 받으면 `/auth/refresh`로 재발급한 뒤 원래 요청을 다시 보내고, 새로고침 직후에도 먼저 `/auth/refresh`를 호출합니다. 재발급 요청은 동시에 한 번만 보냅니다.
 - 오류는 `{code, message, fieldErrors}` 형식입니다. 로그인 필요 401 `UNAUTHENTICATED`, 권한 없음 403 `FORBIDDEN`.
+
+### 내 정보 (로그인 필요)
+
+| API | 하는 일 | 요청 | 응답 |
+|-----|---------|------|------|
+| `GET /api/v1/me` | 내 정보 조회 | 없음 | 200 `{id, loginId, name, role, createdAt}` |
+| `PATCH /api/v1/me` | 이름·비밀번호 변경 | `{name?, currentPassword, newPassword?}` | 200 (조회와 같은 모양) |
+| `DELETE /api/v1/me` | 탈퇴 | `{currentPassword}` | 204 + 쿠키 삭제 |
+
+- 대상 회원은 액세스 토큰으로 정합니다. 역할(role)은 바꿀 수 없습니다.
+- 현재 비밀번호가 틀리면 400 `INVALID_INPUT`, `fieldErrors`에 `currentPassword`가 담깁니다.
+- 비밀번호를 바꾸거나 탈퇴하면 모든 기기의 리프레시 토큰이 지워집니다. 화면은 응답을 받으면 다시 로그인하도록 안내합니다.
+- 탈퇴는 계정 비활성화입니다(기록 보존). 같은 아이디로 다시 가입할 수 없습니다.
+- DELETE도 본문을 보냅니다. axios는 `axios.delete('/api/v1/me', { data: { currentPassword } })`처럼 `data`에 넣습니다.
 
 ### 환경변수
 
