@@ -18,4 +18,6 @@ public interface MemberMapper {
     void updateName(@Param("id") Long id, @Param("name") String name);
 
     void updatePassword(@Param("id") Long id, @Param("passwordHash") String passwordHash);
+
+    void deactivate(Long id);
 }

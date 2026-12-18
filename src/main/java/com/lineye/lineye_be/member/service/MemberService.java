@@ -2,6 +2,7 @@ package com.lineye.lineye_be.member.service;
 
 import com.lineye.lineye_be.global.error.BusinessException;
 import com.lineye.lineye_be.global.error.ErrorCode;
+import com.lineye.lineye_be.member.dto.DeleteMeRequest;
 import com.lineye.lineye_be.member.dto.MeResponse;
 import com.lineye.lineye_be.member.dto.Member;
 import com.lineye.lineye_be.member.dto.UpdateMeRequest;
@@ -42,6 +43,16 @@ public class MemberService {
             refreshTokenMapper.deleteByMemberId(memberId);
         }
         return MeResponse.from(findActiveMember(memberId));
+    }
+
+    @Transactional
+    public void deleteMe(Long memberId, DeleteMeRequest request) {
+        Member member = findActiveMember(memberId);
+        verifyPassword(member, request.currentPassword());
+
+        // 행은 지우지 않고 비활성화만 한다 (과거 조치 기록의 작성자 정보 보존)
+        memberMapper.deactivate(memberId);
+        refreshTokenMapper.deleteByMemberId(memberId);
     }
 
     // 토큰은 아직 유효해도(최대 15분) 탈퇴·삭제된 회원이면 401로 막는다

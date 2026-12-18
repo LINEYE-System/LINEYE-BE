@@ -1,5 +1,6 @@
 package com.lineye.lineye_be.member.controller;
 
+import com.lineye.lineye_be.member.dto.DeleteMeRequest;
 import com.lineye.lineye_be.member.dto.MeResponse;
 import com.lineye.lineye_be.member.dto.UpdateMeRequest;
 import com.lineye.lineye_be.member.service.MemberService;
@@ -34,6 +35,15 @@ public class MeController {
             response.header(HttpHeaders.SET_COOKIE, refreshTokenCookie.expire().toString());
         }
         return response.body(me);
+    }
+
+    @DeleteMapping
+    public ResponseEntity<Void> deleteMe(@AuthenticationPrincipal Jwt jwt,
+                                         @Valid @RequestBody DeleteMeRequest request) {
+        memberService.deleteMe(memberId(jwt), request);
+        return ResponseEntity.noContent()
+                .header(HttpHeaders.SET_COOKIE, refreshTokenCookie.expire().toString())
+                .build();
     }
 
     // 액세스 토큰의 subject에 회원 id가 들어있다.

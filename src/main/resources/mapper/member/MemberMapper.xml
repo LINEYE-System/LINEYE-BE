@@ -30,4 +30,10 @@
         SET password_hash = #{passwordHash}
         WHERE id = #{id}
     </update>
+
+    <update id="deactivate">
+        UPDATE member
+        SET active = false
+        WHERE id = #{id}
+    </update>
 </mapper>
