@@ -21,9 +21,10 @@ docker compose ps             # STATUS가 healthy인지 확인
 ### 2. 서버 실행
 
 ```bash
-./mvnw spring-boot:run        # Windows: .\mvnw spring-boot:run
+./mvnw spring-boot:run -Dspring-boot.run.profiles=local      # Windows: .\mvnw spring-boot:run "-Dspring-boot.run.profiles=local"
 ```
 
+- `local` 프로필은 테스트 계정(시드)을 함께 넣습니다. IntelliJ는 Run 설정의 Active profiles에 `local`을 적습니다.
 - 실행 시 Flyway가 `src/main/resources/db/migration`의 SQL을 자동 적용합니다.
 - 확인: `curl localhost:8080/actuator/health` → `"status":"UP"` (PowerShell은 `curl.exe`)
 - 브랜치를 바꾼 뒤 처음 실행할 때는 `./mvnw clean spring-boot:run`을 사용합니다. (이전 빌드 파일 정리)
@@ -43,12 +44,44 @@ docker compose ps             # STATUS가 healthy인지 확인
 | Database        | lineye           |
 | User / Password | lineye / lineye  |
 
+### 테스트 계정 (local 프로필)
+
+| 아이디    | 비밀번호      | 역할                       |
+|-----------|---------------|----------------------------|
+| prod01    | lineye1234!   | PRODUCTION (생산 담당자)   |
+| prod02    | lineye1234!   | PRODUCTION (생산 담당자)   |
+| quality01 | lineye1234!   | QUALITY (품질관리 담당자)  |
+
+- 회원가입(A26)은 항상 PRODUCTION으로 가입됩니다. QUALITY는 DB에서 직접 부여합니다.
+  `UPDATE member SET role = 'QUALITY' WHERE login_id = '아이디';` (다음 토큰 재발급부터 반영)
+
 ### DB 초기화
 
 ```bash
 docker compose down -v        # 볼륨까지 삭제 → 다음 서버 실행 시 Flyway가 테이블을 다시 생성
 docker compose up -d
 ```
+
+## 인증 (JWT)
+
+| API | 하는 일 | 요청 | 응답 |
+|-----|---------|------|------|
+| `POST /api/v1/auth/signup` | 회원가입 | `{loginId, password, name}` | 201 `{id, loginId, name, role}` |
+| `POST /api/v1/auth/login` | 로그인 | `{loginId, password}` | 200 `{accessToken, id, name, role}` + 리프레시 쿠키 |
+| `POST /api/v1/auth/refresh` | 토큰 재발급 | 리프레시 쿠키 | 200 `{accessToken}` + 새 리프레시 쿠키 |
+| `POST /api/v1/auth/logout` | 로그아웃 | 리프레시 쿠키 | 204 + 쿠키 삭제 |
+
+- **액세스 토큰(15분)**: 응답 본문으로 받아 화면 메모리에만 둡니다(localStorage 사용 금지). 다른 API는 `Authorization: Bearer {accessToken}` 헤더로 호출합니다.
+- **리프레시 토큰(7일)**: `refresh_token` 쿠키(HttpOnly, SameSite=Strict, Path=/api/v1/auth)로 오가며, DB에는 SHA-256 해시만 저장합니다. 재발급할 때마다 새 토큰으로 바뀌고, 쓴 토큰은 다시 쓸 수 없습니다.
+- 화면에서는 401을 받으면 `/auth/refresh`로 재발급한 뒤 원래 요청을 다시 보내고, 새로고침 직후에도 먼저 `/auth/refresh`를 호출합니다. 재발급 요청은 동시에 한 번만 보냅니다.
+- 오류는 `{code, message, fieldErrors}` 형식입니다. 로그인 필요 401 `UNAUTHENTICATED`, 권한 없음 403 `FORBIDDEN`.
+
+### 환경변수
+
+| 이름 | 설명 | 로컬 기본값 |
+|------|------|-------------|
+| `JWT_SECRET` | 토큰 서명 비밀키(32바이트 이상). **서버에서는 반드시 설정** | 개발용 값 |
+| `REFRESH_COOKIE_SECURE` | 리프레시 쿠키를 HTTPS에서만 전송. 서버(HTTPS)는 `true` | `false` |
 
 ## 패키지 구조
 
@@ -73,5 +106,5 @@ com.lineye.lineye_be
 
 ## 주의
 
-- `.env`는 커밋하지 않습니다. 실제 비밀번호·API 키는 코드나 yaml에 쓰지 않습니다.
+- `.env`는 커밋하지 않습니다. 실제 비밀번호·API 키·`JWT_SECRET`은 코드나 yaml에 쓰지 않습니다.
 - dev에 merge된 Flyway 파일(V1, V2 ...)은 수정하지 않고, 변경은 새 버전 파일로 추가합니다.
