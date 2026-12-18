@@ -4,8 +4,11 @@ import com.lineye.lineye_be.global.error.BusinessException;
 import com.lineye.lineye_be.global.error.ErrorCode;
 import com.lineye.lineye_be.member.dto.MeResponse;
 import com.lineye.lineye_be.member.dto.Member;
+import com.lineye.lineye_be.member.dto.UpdateMeRequest;
 import com.lineye.lineye_be.member.mapper.MemberMapper;
+import com.lineye.lineye_be.member.mapper.RefreshTokenMapper;
 import lombok.RequiredArgsConstructor;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -14,9 +17,30 @@ import org.springframework.transaction.annotation.Transactional;
 public class MemberService {
 
     private final MemberMapper memberMapper;
+    private final RefreshTokenMapper refreshTokenMapper;
+    private final PasswordEncoder passwordEncoder;
 
     @Transactional(readOnly = true)
     public MeResponse getMe(Long memberId) {
+        return MeResponse.from(findActiveMember(memberId));
+    }
+
+    @Transactional
+    public MeResponse updateMe(Long memberId, UpdateMeRequest request) {
+        Member member = findActiveMember(memberId);
+        if (request.name() == null && request.newPassword() == null) {
+            throw new BusinessException(ErrorCode.INVALID_INPUT, "바꿀 내용이 없습니다.");
+        }
+        verifyPassword(member, request.currentPassword());
+
+        if (request.name() != null) {
+            memberMapper.updateName(memberId, request.name());
+        }
+        if (request.changesPassword()) {
+            memberMapper.updatePassword(memberId, passwordEncoder.encode(request.newPassword()));
+            // 비밀번호가 바뀌면 지금 기기를 포함해 모든 기기에서 다시 로그인하게 한다
+            refreshTokenMapper.deleteByMemberId(memberId);
+        }
         return MeResponse.from(findActiveMember(memberId));
     }
 
@@ -25,5 +49,12 @@ public class MemberService {
         return memberMapper.findById(memberId)
                 .filter(Member::isActive)
                 .orElseThrow(() -> new BusinessException(ErrorCode.UNAUTHENTICATED));
+    }
+
+    // 현재 비밀번호가 틀리면 400 + fieldErrors(currentPassword)
+    private void verifyPassword(Member member, String rawPassword) {
+        if (!passwordEncoder.matches(rawPassword, member.getPasswordHash())) {
+            throw BusinessException.invalidField("currentPassword", "현재 비밀번호가 올바르지 않습니다.");
+        }
     }
 }
