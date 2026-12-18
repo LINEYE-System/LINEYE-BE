@@ -10,5 +10,7 @@ public interface MemberMapper {
 
     Optional<Member> findByLoginId(String loginId);
 
+    Optional<Member> findById(Long id);
+    
     void insert(Member member);
 }

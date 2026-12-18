@@ -42,6 +42,17 @@ class MemberMapperTest {
     }
 
     @Test
+    void id로_회원을_조회할_수_있다() {
+        Member member = newMember("test01");
+        memberMapper.insert(member);
+
+        Member found = memberMapper.findById(member.getId()).orElseThrow();
+
+        assertThat(found.getLoginId()).isEqualTo("test01");
+        assertThat(memberMapper.findById(-1L)).isEmpty();
+    }
+    
+    @Test
     void 같은_아이디를_두_번_저장하면_예외가_난다() {
         memberMapper.insert(newMember("test01"));
 

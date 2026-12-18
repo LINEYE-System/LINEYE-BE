@@ -8,6 +8,12 @@
         WHERE login_id = #{loginId}
     </select>
 
+    <select id="findById" resultType="com.lineye.lineye_be.member.dto.Member">
+        SELECT id, login_id, password_hash, name, role, active, created_at
+        FROM member
+        WHERE id = #{id}
+    </select>
+
     <insert id="insert" useGeneratedKeys="true" keyColumn="id" keyProperty="id">
         INSERT INTO member (login_id, password_hash, name)
         VALUES (#{loginId}, #{passwordHash}, #{name})
