@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.lineye.lineye_be.member.mapper.MemberMapper">
+
+    <select id="findByLoginId" resultType="com.lineye.lineye_be.member.dto.Member">
+        SELECT id, login_id, password_hash, name, role, active, created_at
+        FROM member
+        WHERE login_id = #{loginId}
+    </select>
+
+    <select id="findById" resultType="com.lineye.lineye_be.member.dto.Member">
+        SELECT id, login_id, password_hash, name, role, active, created_at
+        FROM member
+        WHERE id = #{id}
+    </select>
+
+    <insert id="insert" useGeneratedKeys="true" keyColumn="id" keyProperty="id">
+        INSERT INTO member (login_id, password_hash, name)
+        VALUES (#{loginId}, #{passwordHash}, #{name})
+    </insert>
+</mapper>
