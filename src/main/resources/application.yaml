@@ -25,3 +25,11 @@ management:
     web:
       exposure:
         include: health
+
+
+lineye:
+  jwt:
+    # 서명 비밀키(32바이트 이상). 서버에서는 반드시 JWT_SECRET 환경변수로 바꾼다.
+    secret: ${JWT_SECRET:lineye-local-dev-jwt-secret-do-not-use-in-prod}
+    access-token-ttl: 15m
+    refresh-token-ttl: 7d
