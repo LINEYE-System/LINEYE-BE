@@ -22,7 +22,7 @@ class ErrorResponseTest {
 
     @Test
     void 로그인없이_요청하면_401_공통형식으로_응답한다() throws Exception {
-        mockMvc.perform(get("/api/v1/members/me"))
+        mockMvc.perform(get("/api/v1/me"))
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.code").value("UNAUTHENTICATED"))
                 .andExpect(jsonPath("$.message").value("로그인이 필요합니다."))
