@@ -71,9 +71,9 @@ class SecurityConfigTest {
 
     @Test
     void 인증_API는_토큰_없이_호출할_수_있고_세션을_만들지_않는다() throws Exception {
-        // 회원가입 API는 3-4에서 만든다. 지금은 인증을 통과해 404가 나온다
+        // 본문이 없어 400이 나온다. 401이 아니면 인증을 통과한 것이다
         mockMvc.perform(post("/api/v1/auth/signup"))
-                .andExpect(status().isNotFound())
+                .andExpect(status().isBadRequest())
                 .andExpect(result -> assertThat(result.getRequest().getSession(false)).isNull());
     }
 
@@ -82,7 +82,7 @@ class SecurityConfigTest {
         String token = issue(Instant.now().minus(Duration.ofMinutes(5)));
 
         mockMvc.perform(post("/api/v1/auth/signup").header(HttpHeaders.AUTHORIZATION, "Bearer " + token))
-                .andExpect(status().isNotFound());
+                .andExpect(status().isBadRequest());
     }
 
     @Test
