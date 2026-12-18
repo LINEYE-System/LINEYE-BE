@@ -113,7 +113,7 @@ UPDATE
 
 -- 대응 건에 연결된(자동 보류된) 제품
 INSERT INTO incident_product (incident_id, product_id, reason)
-VALUES (1, 'P2000-SEED-004', '자동 보류: NOK'),
+VALUES (1, 'P-SEED-004', '자동 보류: NOK'),
        (2, 'P-SEED-001', '자동 보류: NOK'),
        (2, 'P-SEED-002', '자동 보류: SPC 이상'),
        (3, 'P-SEED-005', '자동 보류: SPC 이상'),
