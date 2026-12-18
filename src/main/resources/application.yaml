@@ -33,3 +33,5 @@ lineye:
     secret: ${JWT_SECRET:lineye-local-dev-jwt-secret-do-not-use-in-prod}
     access-token-ttl: 15m
     refresh-token-ttl: 7d
+    # 리프레시 쿠키 Secure(HTTPS에서만 전송). 로컬은 http라 false, 서버(HTTPS)에서는 true
+    refresh-cookie-secure: ${REFRESH_COOKIE_SECURE:false}

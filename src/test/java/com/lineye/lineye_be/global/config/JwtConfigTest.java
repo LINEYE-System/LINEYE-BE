@@ -58,7 +58,7 @@ class JwtConfigTest {
     }
 
     private static JwtConfig config(String secret) {
-        return new JwtConfig(new JwtProperties(secret, Duration.ofMinutes(15), Duration.ofDays(7)));
+        return new JwtConfig(new JwtProperties(secret, Duration.ofMinutes(15), Duration.ofDays(7), false));
     }
 
     private static String issue(JwtEncoder encoder, Instant issuedAt, Instant expiresAt) {
