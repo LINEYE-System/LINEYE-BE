@@ -89,7 +89,7 @@ class AuthLoginTest {
                 .andReturn();
 
         // 쿠키의 원문은 DB에 해시로만 저장된다
-        String refreshToken = result.getResponse().getCookie(AuthController.REFRESH_COOKIE).getValue();
+        String refreshToken = result.getResponse().getCookie(RefreshTokenCookie.NAME).getValue();
         RefreshToken saved = refreshTokenMapper.findByTokenHash(tokenService.hash(refreshToken)).orElseThrow();
         assertThat(saved.getMemberId()).isEqualTo(memberId);
 

@@ -18,4 +18,22 @@
         INSERT INTO member (login_id, password_hash, name)
         VALUES (#{loginId}, #{passwordHash}, #{name})
     </insert>
+
+    <update id="updateName">
+        UPDATE member
+        SET name = #{name}
+        WHERE id = #{id}
+    </update>
+
+    <update id="updatePassword">
+        UPDATE member
+        SET password_hash = #{passwordHash}
+        WHERE id = #{id}
+    </update>
+
+    <update id="deactivate">
+        UPDATE member
+        SET active = false
+        WHERE id = #{id}
+    </update>
 </mapper>

@@ -22,7 +22,7 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler(BusinessException.class)
     public ResponseEntity<ErrorResponse> handleBusiness(BusinessException e) {
-        return build(e.getErrorCode(), e.getMessage(), List.of());
+        return build(e.getErrorCode(), e.getMessage(), e.getFieldErrors());
     }
 
     @ExceptionHandler(MethodArgumentNotValidException.class)
