@@ -6,12 +6,11 @@ import java.util.List;
 
 public record IncidentListItem(String id, String machineId, IncidentStatus status,
                                String assigneeId, String assigneeName,
-                               int alertCount, List<AlertType> alertTypes,
+                               int alertCount, List<String> alertTypes,
                                OffsetDateTime firstAt, OffsetDateTime lastAt, int version) {
 
     public static IncidentListItem from(IncidentSummary s) {
-        List<AlertType> types = s.getAlertTypes() == null ? List.of()
-                : Arrays.stream(s.getAlertTypes().split(",")).map(AlertType::valueOf).toList();
+        List<String> types = s.getAlertTypes() == null ? List.of() : Arrays.asList(s.getAlertTypes().split(","));
         return new IncidentListItem(String.valueOf(s.getId()), s.getMachineId(), s.getStatus(),
                 s.getAssigneeId() == null ? null : String.valueOf(s.getAssigneeId()), s.getAssigneeName(),
                 s.getAlertCount(), types, s.getFirstAt(), s.getLastAt(), s.getVersion());
