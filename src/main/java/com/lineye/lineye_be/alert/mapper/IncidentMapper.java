@@ -4,6 +4,7 @@ import com.lineye.lineye_be.alert.dto.*;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
 
+import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Optional;
 
@@ -26,4 +27,10 @@ public interface IncidentMapper {
     long countActiveResponses(Long incidentId);
 
     int claim(@Param("id") Long id, @Param("memberId") Long memberId, @Param("version") int version);
+
+    List<RunSummary> findRelatedRuns(@Param("machineId") String machineId, @Param("from") OffsetDateTime from,
+                                     @Param("to") OffsetDateTime to, @Param("limit") int limit, @Param("offset") int offset);
+
+    long countRelatedRuns(@Param("machineId") String machineId, @Param("from") OffsetDateTime from,
+                          @Param("to") OffsetDateTime to);
 }

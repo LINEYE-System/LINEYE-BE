@@ -4,6 +4,7 @@ import com.lineye.lineye_be.alert.dto.*;
 import com.lineye.lineye_be.alert.mapper.IncidentMapper;
 import com.lineye.lineye_be.global.error.BusinessException;
 import com.lineye.lineye_be.global.error.ErrorCode;
+import com.lineye.lineye_be.global.response.ListResponse;
 import com.lineye.lineye_be.global.response.PageQuery;
 import com.lineye.lineye_be.global.response.PageResponse;
 import com.lineye.lineye_be.member.dto.Role;
@@ -11,6 +12,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -56,6 +58,21 @@ public class IncidentService {
             throw new BusinessException(ErrorCode.VERSION_CONFLICT);
         }
         return IncidentResponse.from(findIncident(id));
+    }
+
+    // 기간을 비우면 대응 건의 최초 경보 시각부터 종료 시각(끝나지 않았으면 지금)까지
+    @Transactional(readOnly = true)
+    public ListResponse<IncidentDetailResponse.RunItem> getRelatedRuns(Long id, RelatedRunCondition cond, PageQuery page) {
+        Incident incident = findIncident(id);
+        OffsetDateTime from = cond.from() != null ? cond.from() : incident.getFirstAt();
+        OffsetDateTime to = cond.to() != null ? cond.to()
+                : incident.getClosedAt() != null ? incident.getClosedAt() : OffsetDateTime.now();
+
+        List<IncidentDetailResponse.RunItem> items = incidentMapper
+                .findRelatedRuns(incident.getMachineId(), from, to, page.size(), page.offset()).stream()
+                .map(IncidentDetailResponse.RunItem::from)
+                .toList();
+        return new ListResponse<>(items, incidentMapper.countRelatedRuns(incident.getMachineId(), from, to));
     }
 
     private Incident findIncident(Long id) {

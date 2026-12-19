@@ -2,6 +2,7 @@ package com.lineye.lineye_be.alert.controller;
 
 import com.lineye.lineye_be.alert.dto.*;
 import com.lineye.lineye_be.alert.service.IncidentService;
+import com.lineye.lineye_be.global.response.ListResponse;
 import com.lineye.lineye_be.global.response.PageQuery;
 import com.lineye.lineye_be.global.response.PageResponse;
 import com.lineye.lineye_be.member.dto.Role;
@@ -37,5 +38,13 @@ public class AlertController {
     public IncidentResponse claim(@PathVariable Long id, @Valid @RequestBody ClaimRequest request,
                                   @AuthenticationPrincipal Jwt jwt) {
         return incidentService.claim(id, Long.valueOf(jwt.getSubject()), request.version());
+    }
+
+    // 영향 가능성이 있는 작업 후보(불량 확정이 아님). 생산·품질 모두 조회
+    @GetMapping("/{id}/related-runs")
+    public ListResponse<IncidentDetailResponse.RunItem> getRelatedRuns(@PathVariable Long id,
+                                                                       @ModelAttribute RelatedRunCondition cond,
+                                                                       @ModelAttribute PageQuery page) {
+        return incidentService.getRelatedRuns(id, cond, page);
     }
 }
