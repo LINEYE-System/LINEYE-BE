@@ -33,4 +33,40 @@
         FROM incident i
         <include refid="searchWhere"/>
     </select>
+
+    <select id="findById" resultType="com.lineye.lineye_be.alert.dto.Incident">
+        SELECT i.id, i.machine_id, i.status, i.assignee_id, m.name AS assignee_name,
+        i.first_at, i.last_at, i.closed_at, i.version
+        FROM incident i
+        LEFT JOIN member m ON m.id = i.assignee_id
+        WHERE i.id = #{id}
+    </select>
+
+    <!-- metrics(JSON 배열)는 JSON_TABLE로 펼쳐 "A,B" 글자로 이어 붙인다 -->
+    <select id="findAlerts" resultType="com.lineye.lineye_be.alert.dto.Alert">
+        SELECT a.id, a.run_id, a.type,
+        (SELECT GROUP_CONCAT(j.metric ORDER BY j.ord)
+        FROM JSON_TABLE(a.metrics, '$[*]' COLUMNS (ord FOR ORDINALITY, metric varchar(20) PATH '$')) j) AS metrics,
+        a.occurred_at
+        FROM alert a
+        WHERE a.incident_id = #{incidentId}
+        ORDER BY a.occurred_at, a.id
+    </select>
+
+    <!-- 경보가 난 체결 작업만 (한 작업에 경보가 둘이어도 한 번) -->
+    <select id="findRuns" resultType="com.lineye.lineye_be.alert.dto.RunSummary">
+        SELECT r.event_id AS run_id, r.product_id, r.position, r.ended_at, r.result, r.spc_status
+        FROM tightening_run r
+        WHERE r.event_id IN (SELECT a.run_id FROM alert a WHERE a.incident_id = #{incidentId})
+        ORDER BY r.ended_at, r.event_id
+    </select>
+
+    <select id="countProducts" resultType="long">
+        SELECT COUNT(*) FROM incident_product WHERE incident_id = #{incidentId}
+    </select>
+
+    <!-- 삭제되지 않은 조치 기록 수 (대응 건당 1개 규칙) -->
+    <select id="countActiveResponses" resultType="long">
+        SELECT COUNT(*) FROM response_record WHERE incident_id = #{incidentId} AND deleted_at IS NULL
+    </select>
 </mapper>

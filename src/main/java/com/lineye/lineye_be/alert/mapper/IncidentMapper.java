@@ -1,11 +1,11 @@
 package com.lineye.lineye_be.alert.mapper;
 
-import com.lineye.lineye_be.alert.dto.IncidentSearchCondition;
-import com.lineye.lineye_be.alert.dto.IncidentSummary;
+import com.lineye.lineye_be.alert.dto.*;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
 
 import java.util.List;
+import java.util.Optional;
 
 @Mapper
 public interface IncidentMapper {
@@ -14,4 +14,14 @@ public interface IncidentMapper {
                                  @Param("limit") int limit, @Param("offset") int offset);
 
     long count(@Param("cond") IncidentSearchCondition cond);
+
+    Optional<Incident> findById(Long id);
+
+    List<Alert> findAlerts(Long incidentId);
+
+    List<RunSummary> findRuns(Long incidentId);
+
+    long countProducts(Long incidentId);
+
+    long countActiveResponses(Long incidentId);
 }
