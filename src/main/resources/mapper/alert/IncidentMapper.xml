@@ -1,0 +1,105 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.lineye.lineye_be.alert.mapper.IncidentMapper">
+
+    <!-- 목록과 개수에 같은 조건을 쓴다 -->
+    <sql id="searchWhere">
+        <where>
+            <if test="cond.from != null">AND i.last_at &gt;= #{cond.from}</if>
+            <if test="cond.to != null">AND i.last_at &lt; #{cond.to}</if>
+            <if test="cond.machineId != null">AND i.machine_id = #{cond.machineId}</if>
+            <if test="cond.status != null">AND i.status = #{cond.status}</if>
+            <if test="cond.assigneeId != null">AND i.assignee_id = #{cond.assigneeId}</if>
+            <if test="cond.type != null">
+                AND EXISTS (SELECT 1 FROM alert t WHERE t.incident_id = i.id AND t.type = #{cond.type})
+            </if>
+        </where>
+    </sql>
+
+    <select id="search" resultType="com.lineye.lineye_be.alert.dto.IncidentSummary">
+        SELECT i.id, i.machine_id, i.status, i.assignee_id, m.name AS assignee_name,
+        (SELECT COUNT(*) FROM alert a WHERE a.incident_id = i.id) AS alert_count,
+        (SELECT GROUP_CONCAT(DISTINCT a.type ORDER BY a.type) FROM alert a WHERE a.incident_id = i.id) AS alert_types,
+        i.first_at, i.last_at, i.version
+        FROM incident i
+        LEFT JOIN member m ON m.id = i.assignee_id
+        <include refid="searchWhere"/>
+        ORDER BY i.last_at DESC, i.id DESC
+        LIMIT #{limit} OFFSET #{offset}
+    </select>
+
+    <select id="count" resultType="long">
+        SELECT COUNT(*)
+        FROM incident i
+        <include refid="searchWhere"/>
+    </select>
+
+    <select id="findById" resultType="com.lineye.lineye_be.alert.dto.Incident">
+        SELECT i.id, i.machine_id, i.status, i.assignee_id, m.name AS assignee_name,
+        i.first_at, i.last_at, i.closed_at, i.version
+        FROM incident i
+        LEFT JOIN member m ON m.id = i.assignee_id
+        WHERE i.id = #{id}
+    </select>
+
+    <!-- metrics(JSON 배열)는 JSON_TABLE로 펼쳐 "A,B" 글자로 이어 붙인다 -->
+    <select id="findAlerts" resultType="com.lineye.lineye_be.alert.dto.Alert">
+        SELECT a.id, a.run_id, a.type,
+        (SELECT GROUP_CONCAT(j.metric ORDER BY j.ord)
+        FROM JSON_TABLE(a.metrics, '$[*]' COLUMNS (ord FOR ORDINALITY, metric varchar(20) PATH '$')) j) AS metrics,
+        a.occurred_at
+        FROM alert a
+        WHERE a.incident_id = #{incidentId}
+        ORDER BY a.occurred_at, a.id
+    </select>
+
+    <!-- 경보가 난 체결 작업만 (한 작업에 경보가 둘이어도 한 번) -->
+    <select id="findRuns" resultType="com.lineye.lineye_be.alert.dto.RunSummary">
+        SELECT r.event_id AS run_id, r.product_id, r.position, r.ended_at, r.result, r.spc_status
+        FROM tightening_run r
+        WHERE r.event_id IN (SELECT a.run_id FROM alert a WHERE a.incident_id = #{incidentId})
+        ORDER BY r.ended_at, r.event_id
+    </select>
+
+    <select id="countProducts" resultType="long">
+        SELECT COUNT(*) FROM incident_product WHERE incident_id = #{incidentId}
+    </select>
+
+    <!-- 삭제되지 않은 조치 기록 수 (대응 건당 1개 규칙) -->
+    <select id="countActiveResponses" resultType="long">
+        SELECT COUNT(*) FROM response_record WHERE incident_id = #{incidentId} AND deleted_at IS NULL
+    </select>
+
+    <!-- version이 다르거나 이미 접수됐으면 0행이 바뀐다 -->
+    <update id="claim">
+        UPDATE incident
+        SET status = 'IN_PROGRESS',
+        assignee_id = #{memberId},
+        version = version + 1
+        WHERE id = #{id}
+        AND status = 'NEW'
+        AND version = #{version}
+    </update>
+
+    <!-- A11 관련 작업: 같은 설비, 정규 생산(TEST 제외), 체결 종료 시각 [from, to) -->
+    <sql id="relatedRunWhere">
+        WHERE r.machine_id = #{machineId}
+        AND r.mode = 'PRODUCTION'
+        AND r.ended_at &gt;= #{from}
+        AND r.ended_at &lt; #{to}
+    </sql>
+
+    <select id="findRelatedRuns" resultType="com.lineye.lineye_be.alert.dto.RunSummary">
+        SELECT r.event_id AS run_id, r.product_id, r.position, r.ended_at, r.result, r.spc_status
+        FROM tightening_run r
+        <include refid="relatedRunWhere"/>
+        ORDER BY r.ended_at, r.event_id
+        LIMIT #{limit} OFFSET #{offset}
+    </select>
+
+    <select id="countRelatedRuns" resultType="long">
+        SELECT COUNT(*)
+        FROM tightening_run r
+        <include refid="relatedRunWhere"/>
+    </select>
+</mapper>

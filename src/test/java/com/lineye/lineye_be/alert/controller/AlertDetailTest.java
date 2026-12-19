@@ -1,0 +1,135 @@
+package com.lineye.lineye_be.alert.controller;
+
+import static org.hamcrest.Matchers.empty;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import com.lineye.lineye_be.TestcontainersConfiguration;
+import com.lineye.lineye_be.member.dto.Member;
+import com.lineye.lineye_be.member.dto.Role;
+import com.lineye.lineye_be.member.mapper.MemberMapper;
+import com.lineye.lineye_be.member.service.TokenService;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.context.annotation.Import;
+import org.springframework.http.HttpHeaders;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.util.UUID;
+
+@Import(TestcontainersConfiguration.class)
+@SpringBootTest
+@AutoConfigureMockMvc
+@Transactional
+class AlertDetailTest {
+
+    @Autowired
+    private MockMvc mockMvc;
+
+    @Autowired
+    private MemberMapper memberMapper;
+
+    @Autowired
+    private TokenService tokenService;
+
+    @Autowired
+    private JdbcTemplate jdbcTemplate;
+
+    private Member producer;
+    private String producerToken;
+    private String qualityToken;
+
+    @BeforeEach
+    void setUp() {
+        producer = createMember("detail01", Role.PRODUCTION);
+        producerToken = tokenService.createAccessToken(producer);
+        qualityToken = tokenService.createAccessToken(createMember("detail02", Role.QUALITY));
+    }
+
+    @Test
+    void 대응_건_상세를_조회하고_미접수면_접수할_수_있다() throws Exception {
+        Long id = insertIncident("M01", "NEW", null);
+        String nokRun = insertRunWithAlert(id, "M01", "D-P1", 1, "NOK", "JSON_ARRAY()", "2026-12-18 09:10:00+09:00");
+        insertRunWithAlert(id, "M01", "D-P2", 2, "SPC", "JSON_ARRAY('TOTAL_TIME', 'FINAL_TORQUE')", "2026-12-18 09:25:00+09:00");
+        jdbcTemplate.update("INSERT INTO incident_product (incident_id, product_id, reason) VALUES (?, 'D-P1', '자동 보류')", id);
+
+        mockMvc.perform(get("/api/v1/alerts/{id}", id).header(HttpHeaders.AUTHORIZATION, "Bearer " + producerToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.incident.id").value(String.valueOf(id)))
+                .andExpect(jsonPath("$.incident.status").value("NEW"))
+                .andExpect(jsonPath("$.incident.version").value(0))
+                .andExpect(jsonPath("$.alerts.length()").value(2))
+                .andExpect(jsonPath("$.alerts[0].type").value("NOK"))
+                .andExpect(jsonPath("$.alerts[0].runId").value(nokRun))
+                .andExpect(jsonPath("$.alerts[0].metrics", empty()))
+                .andExpect(jsonPath("$.alerts[1].metrics[0]").value("TOTAL_TIME"))
+                .andExpect(jsonPath("$.alerts[1].metrics[1]").value("FINAL_TORQUE"))
+                .andExpect(jsonPath("$.runs.length()").value(2))
+                .andExpect(jsonPath("$.runs[0].productId").value("D-P1"))
+                .andExpect(jsonPath("$.relatedProductCount").value(1))
+                .andExpect(jsonPath("$.responses", empty()))
+                .andExpect(jsonPath("$.analyses", empty()))
+                .andExpect(jsonPath("$.allowedActions[0]").value("CLAIM"));
+    }
+
+    @Test
+    void 조치_기록_작성은_담당자에게만_보인다() throws Exception {
+        Long id = insertIncident("M02", "IN_PROGRESS", producer.getId());
+
+        mockMvc.perform(get("/api/v1/alerts/{id}", id).header(HttpHeaders.AUTHORIZATION, "Bearer " + producerToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.incident.assigneeName").value("상세테스트"))
+                .andExpect(jsonPath("$.allowedActions[0]").value("WRITE_RESPONSE"));
+
+        mockMvc.perform(get("/api/v1/alerts/{id}", id).header(HttpHeaders.AUTHORIZATION, "Bearer " + qualityToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.allowedActions", empty()));
+    }
+
+    @Test
+    void 없는_대응_건이면_404로_응답한다() throws Exception {
+        mockMvc.perform(get("/api/v1/alerts/{id}", 999999).header(HttpHeaders.AUTHORIZATION, "Bearer " + producerToken))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("NOT_FOUND"));
+    }
+
+    private Member createMember(String loginId, Role role) {
+        Member member = new Member();
+        member.setLoginId(loginId);
+        member.setPasswordHash("hash");
+        member.setName("상세테스트");
+        memberMapper.insert(member);
+        jdbcTemplate.update("UPDATE member SET role = ? WHERE id = ?", role.name(), member.getId());
+        member.setRole(role);
+        return member;
+    }
+
+    private Long insertIncident(String machineId, String status, Long assigneeId) {
+        jdbcTemplate.update("""
+                        INSERT INTO incident (machine_id, status, assignee_id, first_at, last_at)
+                        VALUES (?, ?, ?, '2026-12-18 09:10:00+09:00', '2026-12-18 09:25:00+09:00')""",
+                machineId, status, assigneeId);
+        return jdbcTemplate.queryForObject("SELECT LAST_INSERT_ID()", Long.class);
+    }
+
+    // 제품 → 체결 작업 → 경보 순서로 넣고 작업 id를 돌려준다 (metrics는 SQL 식 그대로 넣음)
+    private String insertRunWithAlert(Long incidentId, String machineId, String productId, long sequence,
+                                      String type, String metricsSql, String at) {
+        jdbcTemplate.update("INSERT INTO product (id, machine_id) VALUES (?, ?)", productId, machineId);
+        String runId = UUID.randomUUID().toString();
+        jdbcTemplate.update("""
+                        INSERT INTO tightening_run (event_id, machine_id, product_id, sequence, position, mode, program_key,
+                                                    started_at, ended_at, result, spc_status, payload_hash)
+                        VALUES (?, ?, ?, ?, 'L', 'PRODUCTION', 'S04_STANDARD', ?, ?, 'OK', 'NORMAL', 'test')""",
+                runId, machineId, productId, sequence, at, at);
+        jdbcTemplate.update("INSERT INTO alert (incident_id, run_id, type, metrics, occurred_at) VALUES (?, ?, ?, "
+                + metricsSql + ", ?)", incidentId, runId, type, at);
+        return runId;
+    }
+}

@@ -1,0 +1,100 @@
+package com.lineye.lineye_be.alert.service;
+
+import com.lineye.lineye_be.alert.dto.*;
+import com.lineye.lineye_be.alert.mapper.IncidentMapper;
+import com.lineye.lineye_be.global.error.BusinessException;
+import com.lineye.lineye_be.global.error.ErrorCode;
+import com.lineye.lineye_be.global.response.ListResponse;
+import com.lineye.lineye_be.global.response.PageQuery;
+import com.lineye.lineye_be.global.response.PageResponse;
+import com.lineye.lineye_be.member.dto.Role;
+import lombok.RequiredArgsConstructor;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.time.OffsetDateTime;
+import java.util.ArrayList;
+import java.util.List;
+
+@Service
+@RequiredArgsConstructor
+public class IncidentService {
+
+    private final IncidentMapper incidentMapper;
+
+    @Transactional(readOnly = true)
+    public PageResponse<IncidentListItem> search(IncidentSearchCondition cond, PageQuery page) {
+        List<IncidentListItem> items = incidentMapper.search(cond, page.size(), page.offset()).stream()
+                .map(IncidentListItem::from)
+                .toList();
+        return PageResponse.of(items, page, incidentMapper.count(cond));
+    }
+
+    @Transactional(readOnly = true)
+    public IncidentDetailResponse getDetail(Long id, Long memberId, Role role) {
+        Incident incident = findIncident(id);
+
+        List<IncidentDetailResponse.AlertItem> alerts = incidentMapper.findAlerts(id).stream()
+                .map(IncidentDetailResponse.AlertItem::from)
+                .toList();
+
+        List<IncidentDetailResponse.RunItem> runs = incidentMapper.findRuns(id).stream()
+                .map(IncidentDetailResponse.RunItem::from)
+                .toList();
+
+        return new IncidentDetailResponse(IncidentDetailResponse.IncidentInfo.from(incident), alerts, runs,
+                incidentMapper.countProducts(id), List.of(), List.of(),
+                allowedActions(incident, memberId, role));
+    }
+
+    @Transactional
+    public IncidentResponse claim(Long id, Long memberId, int version) {
+        Incident incident = findIncident(id);
+        if (incident.getStatus() != IncidentStatus.NEW) {
+            throw new BusinessException(ErrorCode.STATE_CONFLICT, "이미 접수된 대응 건입니다.");
+        }
+        // 조회와 변경 사이에 다른 사람이 먼저 접수했을 수도 있어서, 바뀐 행 수로 한 번 더 확인
+        if (incident.getVersion() != version || incidentMapper.claim(id, memberId, version) == 0) {
+            throw new BusinessException(ErrorCode.VERSION_CONFLICT);
+        }
+        return IncidentResponse.from(findIncident(id));
+    }
+
+    // 기간을 비우면 대응 건의 최초 경보 시각부터 종료 시각(끝나지 않았으면 지금)까지
+    @Transactional(readOnly = true)
+    public ListResponse<IncidentDetailResponse.RunItem> getRelatedRuns(Long id, RelatedRunCondition cond, PageQuery page) {
+        Incident incident = findIncident(id);
+        OffsetDateTime from = cond.from() != null ? cond.from() : incident.getFirstAt();
+        OffsetDateTime to = cond.to() != null ? cond.to()
+                : incident.getClosedAt() != null ? incident.getClosedAt() : OffsetDateTime.now();
+
+        List<IncidentDetailResponse.RunItem> items = incidentMapper
+                .findRelatedRuns(incident.getMachineId(), from, to, page.size(), page.offset()).stream()
+                .map(IncidentDetailResponse.RunItem::from)
+                .toList();
+        return new ListResponse<>(items, incidentMapper.countRelatedRuns(incident.getMachineId(), from, to));
+    }
+
+    private Incident findIncident(Long id) {
+        return incidentMapper.findById(id)
+                .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "대응 건을 찾을 수 없습니다."));
+    }
+
+    // 화면 버튼 표시용. 실제 요청이 오면 각 API 가 다시 검사
+    private List<IncidentAction> allowedActions(Incident incident, Long memberId, Role role) {
+        if (role != Role.PRODUCTION) {
+            return List.of();
+        }
+        List<IncidentAction> actions = new ArrayList<>();
+        if (incident.getStatus() == IncidentStatus.NEW) {
+            actions.add(IncidentAction.CLAIM);
+        }
+        if (incident.getStatus() == IncidentStatus.IN_PROGRESS
+                && memberId.equals(incident.getAssigneeId())
+                && incidentMapper.countActiveResponses(incident.getId()) == 0) {
+            actions.add(IncidentAction.WRITE_RESPONSE);
+        }
+        return actions;
+    }
+
+}

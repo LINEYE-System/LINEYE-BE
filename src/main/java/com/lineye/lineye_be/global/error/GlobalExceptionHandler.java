@@ -28,7 +28,8 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(MethodArgumentNotValidException.class)
     public ResponseEntity<ErrorResponse> handleValidation(MethodArgumentNotValidException e) {
         List<ErrorResponse.FieldErrorDetail> errors = e.getBindingResult().getFieldErrors().stream()
-                .map(f -> new ErrorResponse.FieldErrorDetail(f.getField(), f.getDefaultMessage()))
+                .map(f -> new ErrorResponse.FieldErrorDetail(f.getField(),
+                        f.isBindingFailure() ? "형식이 올바르지 않습니다." : f.getDefaultMessage()))
                 .toList();
         return build(ErrorCode.INVALID_INPUT, ErrorCode.INVALID_INPUT.defaultMessage(), errors);
     }
