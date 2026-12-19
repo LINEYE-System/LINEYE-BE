@@ -1,13 +1,13 @@
 package com.lineye.lineye_be.alert.controller;
 
-import com.lineye.lineye_be.alert.dto.IncidentDetailResponse;
-import com.lineye.lineye_be.alert.dto.IncidentListItem;
-import com.lineye.lineye_be.alert.dto.IncidentSearchCondition;
+import com.lineye.lineye_be.alert.dto.*;
 import com.lineye.lineye_be.alert.service.IncidentService;
 import com.lineye.lineye_be.global.response.PageQuery;
 import com.lineye.lineye_be.global.response.PageResponse;
 import com.lineye.lineye_be.member.dto.Role;
+import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.*;
@@ -29,5 +29,13 @@ public class AlertController {
     @GetMapping("/{id}")
     public IncidentDetailResponse getDetail(@PathVariable Long id, @AuthenticationPrincipal Jwt jwt) {
         return incidentService.getDetail(id, Long.valueOf(jwt.getSubject()), Role.valueOf(jwt.getClaimAsString("role")));
+    }
+
+    // 생산 담당자만. 품질 담당자가 부르면 403
+    @PostMapping("/{id}/claim")
+    @PreAuthorize("hasRole('PRODUCTION')")
+    public IncidentResponse claim(@PathVariable Long id, @Valid @RequestBody ClaimRequest request,
+                                  @AuthenticationPrincipal Jwt jwt) {
+        return incidentService.claim(id, Long.valueOf(jwt.getSubject()), request.version());
     }
 }

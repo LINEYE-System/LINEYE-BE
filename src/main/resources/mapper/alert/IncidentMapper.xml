@@ -69,4 +69,15 @@
     <select id="countActiveResponses" resultType="long">
         SELECT COUNT(*) FROM response_record WHERE incident_id = #{incidentId} AND deleted_at IS NULL
     </select>
+
+    <!-- version이 다르거나 이미 접수됐으면 0행이 바뀐다 -->
+    <update id="claim">
+        UPDATE incident
+        SET status = 'IN_PROGRESS',
+        assignee_id = #{memberId},
+        version = version + 1
+        WHERE id = #{id}
+        AND status = 'NEW'
+        AND version = #{version}
+    </update>
 </mapper>

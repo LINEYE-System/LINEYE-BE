@@ -30,8 +30,7 @@ public class IncidentService {
 
     @Transactional(readOnly = true)
     public IncidentDetailResponse getDetail(Long id, Long memberId, Role role) {
-        Incident incident = incidentMapper.findById(id)
-                .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "대응 건을 찾을 수 없습니다."));
+        Incident incident = findIncident(id);
 
         List<IncidentDetailResponse.AlertItem> alerts = incidentMapper.findAlerts(id).stream()
                 .map(IncidentDetailResponse.AlertItem::from)
@@ -44,6 +43,24 @@ public class IncidentService {
         return new IncidentDetailResponse(IncidentDetailResponse.IncidentInfo.from(incident), alerts, runs,
                 incidentMapper.countProducts(id), List.of(), List.of(),
                 allowedActions(incident, memberId, role));
+    }
+
+    @Transactional
+    public IncidentResponse claim(Long id, Long memberId, int version) {
+        Incident incident = findIncident(id);
+        if (incident.getStatus() != IncidentStatus.NEW) {
+            throw new BusinessException(ErrorCode.STATE_CONFLICT, "이미 접수된 대응 건입니다.");
+        }
+        // 조회와 변경 사이에 다른 사람이 먼저 접수했을 수도 있어서, 바뀐 행 수로 한 번 더 확인
+        if (incident.getVersion() != version || incidentMapper.claim(id, memberId, version) == 0) {
+            throw new BusinessException(ErrorCode.VERSION_CONFLICT);
+        }
+        return IncidentResponse.from(findIncident(id));
+    }
+
+    private Incident findIncident(Long id) {
+        return incidentMapper.findById(id)
+                .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "대응 건을 찾을 수 없습니다."));
     }
 
     // 화면 버튼 표시용. 실제 요청이 오면 각 API 가 다시 검사

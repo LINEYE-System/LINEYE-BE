@@ -24,4 +24,6 @@ public interface IncidentMapper {
     long countProducts(Long incidentId);
 
     long countActiveResponses(Long incidentId);
+
+    int claim(@Param("id") Long id, @Param("memberId") Long memberId, @Param("version") int version);
 }
