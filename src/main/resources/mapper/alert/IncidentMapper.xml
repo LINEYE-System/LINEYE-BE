@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.lineye.lineye_be.alert.mapper.IncidentMapper">
+
+    <!-- 목록과 개수에 같은 조건을 쓴다 -->
+    <sql id="searchWhere">
+        <where>
+            <if test="cond.from != null">AND i.last_at &gt;= #{cond.from}</if>
+            <if test="cond.to != null">AND i.last_at &lt; #{cond.to}</if>
+            <if test="cond.machineId != null">AND i.machine_id = #{cond.machineId}</if>
+            <if test="cond.status != null">AND i.status = #{cond.status}</if>
+            <if test="cond.assigneeId != null">AND i.assignee_id = #{cond.assigneeId}</if>
+            <if test="cond.type != null">
+                AND EXISTS (SELECT 1 FROM alert t WHERE t.incident_id = i.id AND t.type = #{cond.type})
+            </if>
+        </where>
+    </sql>
+
+    <select id="search" resultType="com.lineye.lineye_be.alert.dto.IncidentSummary">
+        SELECT i.id, i.machine_id, i.status, i.assignee_id, m.name AS assignee_name,
+        (SELECT COUNT(*) FROM alert a WHERE a.incident_id = i.id) AS alert_count,
+        (SELECT GROUP_CONCAT(DISTINCT a.type ORDER BY a.type) FROM alert a WHERE a.incident_id = i.id) AS alert_types,
+        i.first_at, i.last_at, i.version
+        FROM incident i
+        LEFT JOIN member m ON m.id = i.assignee_id
+        <include refid="searchWhere"/>
+        ORDER BY i.last_at DESC, i.id DESC
+        LIMIT #{limit} OFFSET #{offset}
+    </select>
+
+    <select id="count" resultType="long">
+        SELECT COUNT(*)
+        FROM incident i
+        <include refid="searchWhere"/>
+    </select>
+</mapper>
