@@ -1,0 +1,29 @@
+package com.lineye.lineye_be.report.controller;
+
+import com.lineye.lineye_be.report.dto.CreateResponseRequest;
+import com.lineye.lineye_be.report.dto.ResponseRecordResponse;
+import com.lineye.lineye_be.report.service.ResponseService;
+import jakarta.validation.Valid;
+import lombok.RequiredArgsConstructor;
+import org.springframework.http.HttpStatus;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.web.bind.annotation.*;
+
+@RestController
+@RequestMapping("/api/v1/responses")
+@RequiredArgsConstructor
+public class ResponseController {
+
+    private final ResponseService responseService;
+
+    // 생산 담당자만. 그중에서도 대응 건 담당자 본인인지는 Service에서 확인
+    @PostMapping
+    @PreAuthorize("hasRole('PRODUCTION')")
+    @ResponseStatus(HttpStatus.CREATED)
+    public ResponseRecordResponse create(@Valid @RequestBody CreateResponseRequest request,
+                                         @AuthenticationPrincipal Jwt jwt) {
+        return responseService.create(Long.valueOf(jwt.getSubject()), request);
+    }
+}

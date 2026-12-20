@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.lineye.lineye_be.report.mapper.ResponseMapper">
+
+    <!-- status(DRAFT)·version(0)·작성 시각은 DB 기본값 -->
+    <insert id="insert" useGeneratedKeys="true" keyColumn="id" keyProperty="id">
+        INSERT INTO response_record (incident_id, author_id, analysis_id, title, inspection_note, cause, action_note)
+        VALUES (#{incidentId}, #{authorId}, #{analysisId}, #{title}, #{inspectionNote}, #{cause}, #{actionNote})
+    </insert>
+
+    <!-- 삭제된 기록은 찾지 않는다 -->
+    <select id="findById" resultType="com.lineye.lineye_be.report.dto.ResponseRecord">
+        SELECT r.id, r.incident_id, i.machine_id, r.author_id, m.name AS author_name, r.analysis_id,
+        r.title, r.inspection_note, r.cause, r.action_note, r.status, r.created_at, r.updated_at, r.version
+        FROM response_record r
+        JOIN incident i ON i.id = r.incident_id
+        JOIN member m ON m.id = r.author_id
+        WHERE r.id = #{id}
+        AND r.deleted_at IS NULL
+    </select>
+
+    <!-- 연결하려는 AI 분석이 같은 대응 건의 것인지 -->
+    <select id="countAnalysis" resultType="long">
+        SELECT COUNT(*) FROM ai_analysis WHERE id = #{analysisId} AND incident_id = #{incidentId}
+    </select>
+</mapper>
