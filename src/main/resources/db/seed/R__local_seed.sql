@@ -121,3 +121,132 @@ VALUES (1, 'P-SEED-004', '자동 보류: NOK'),
 ON DUPLICATE KEY
 UPDATE
     reason = new.reason;
+
+-- ===== 조치 기록(B2 ②) 확인용 데이터 =====
+-- 대응 건 5 제출됨(M04, prod01) / 6 반려됨(M05, prod01) 을 추가한다
+INSERT INTO product (id, machine_id, status)
+VALUES ('P-SEED-008', 'M04', 'HOLD'),
+       ('P-SEED-009', 'M05', 'HOLD') AS new
+ON DUPLICATE KEY
+UPDATE
+    status = new.status;
+
+INSERT INTO tightening_run (event_id, machine_id, product_id, sequence, position, mode, program_key,
+                            started_at, ended_at, result, final_torque_nm, final_angle_deg, total_time_sec,
+                            spc_status, payload_hash)
+VALUES ('00000000-0000-4000-8000-000000000014', 'M04', 'P-SEED-008', 900001, 'L', 'PRODUCTION', 'S04_STANDARD',
+        '2026-12-19 09:00:00+09:00', '2026-12-19 09:00:02+09:00', 'NOK', 1.215, 95.5, 1.91, 'NORMAL', 'seed'),
+       ('00000000-0000-4000-8000-000000000015', 'M04', 'P-SEED-008', 900002, 'R', 'PRODUCTION', 'S04_STANDARD',
+        '2026-12-19 09:00:05+09:00', '2026-12-19 09:00:07+09:00', 'OK', 1.404, 110.1, 1.80, 'NORMAL', 'seed'),
+       ('00000000-0000-4000-8000-000000000016', 'M05', 'P-SEED-009', 900001, 'L', 'PRODUCTION', 'S04_STANDARD',
+        '2026-12-19 10:00:00+09:00', '2026-12-19 10:00:02+09:00', 'OK', 1.405, 110.0, 2.36, 'ABNORMAL', 'seed'),
+       ('00000000-0000-4000-8000-000000000017', 'M05', 'P-SEED-009', 900002, 'R', 'PRODUCTION', 'S04_STANDARD',
+        '2026-12-19 10:00:05+09:00', '2026-12-19 10:00:07+09:00', 'OK', 1.403, 110.2, 1.81, 'NORMAL', 'seed') AS new
+ON DUPLICATE KEY
+UPDATE
+    result = new.result,
+    final_torque_nm = new.final_torque_nm,
+    final_angle_deg = new.final_angle_deg,
+    total_time_sec = new.total_time_sec,
+    spc_status = new.spc_status;
+
+-- version: 접수 +1, 제출 +1, (반려 +1)
+INSERT INTO incident (id, machine_id, status, assignee_id, first_at, last_at,
+                      closed_at, closed_by, close_reason, version)
+VALUES (5, 'M04', 'SUBMITTED', (SELECT id FROM member WHERE login_id = 'prod01'),
+        '2026-12-19 09:00:02+09:00', '2026-12-19 09:00:02+09:00', NULL, NULL, NULL, 2),
+       (6, 'M05', 'REJECTED', (SELECT id FROM member WHERE login_id = 'prod01'),
+        '2026-12-19 10:00:02+09:00', '2026-12-19 10:00:02+09:00', NULL, NULL, NULL, 3) AS new
+ON DUPLICATE KEY
+UPDATE
+    machine_id = new.machine_id,
+    status = new.status,
+    assignee_id = new.assignee_id,
+    first_at = new.first_at,
+    last_at = new.last_at,
+    closed_at = new.closed_at,
+    closed_by = new.closed_by,
+    close_reason = new.close_reason,
+    version = new.version;
+
+INSERT INTO alert (id, incident_id, run_id, type, metrics, occurred_at)
+VALUES (6, 5, '00000000-0000-4000-8000-000000000014', 'NOK', JSON_ARRAY(), '2026-12-19 09:00:02+09:00'),
+       (7, 6, '00000000-0000-4000-8000-000000000016', 'SPC', JSON_ARRAY('TOTAL_TIME'), '2026-12-19 10:00:02+09:00') AS new
+ON DUPLICATE KEY
+UPDATE
+    incident_id = new.incident_id,
+    metrics = new.metrics,
+    occurred_at = new.occurred_at;
+
+INSERT INTO incident_product (incident_id, product_id, reason)
+VALUES (5, 'P-SEED-008', '자동 보류: NOK'),
+       (6, 'P-SEED-009', '자동 보류: SPC 이상') AS new
+ON DUPLICATE KEY
+UPDATE
+    reason = new.reason;
+
+-- 조치 기록: 1 승인(대응 건 1) / 2 작성 중(대응 건 4, prod02) / 3 제출됨(대응 건 5) / 4 반려됨(대응 건 6)
+-- 대응 건 3(prod01)은 기록이 없어서 새로 작성해 볼 수 있다
+INSERT INTO response_record (id, incident_id, author_id, analysis_id, title, inspection_note, cause, action_note,
+                             status, created_at, updated_at, deleted_at, version)
+VALUES (1, 1, (SELECT id FROM member WHERE login_id = 'prod01'), NULL,
+        '1호기 체결 실패 점검', '좌측 비트 마모 확인', '비트 마모', '비트 교체 후 시험 체결 정상',
+        'APPROVED', '2026-12-17 15:00:00+09:00', '2026-12-17 16:30:00+09:00', NULL, 2),
+       (2, 4, (SELECT id FROM member WHERE login_id = 'prod02'), NULL,
+        '3호기 체결 시간 결측 점검', '설비 로그 확인 중', NULL, '센서 연결 상태 점검 예정',
+        'DRAFT', '2026-12-18 11:30:00+09:00', '2026-12-18 11:30:00+09:00', NULL, 0),
+       (3, 5, (SELECT id FROM member WHERE login_id = 'prod01'), NULL,
+        '4호기 체결 실패 점검', '좌측 나사 공급 불량 확인', '나사 공급 걸림', '공급 장치 청소 후 정상 확인',
+        'SUBMITTED', '2026-12-19 09:20:00+09:00', '2026-12-19 09:40:00+09:00', NULL, 1),
+       (4, 6, (SELECT id FROM member WHERE login_id = 'prod01'), NULL,
+        '5호기 체결 시간 증가 점검', '체결 속도 설정 비교', NULL, '설정값 재입력',
+        'REJECTED', '2026-12-19 10:20:00+09:00', '2026-12-19 11:00:00+09:00', NULL, 2) AS new
+ON DUPLICATE KEY
+UPDATE
+    incident_id = new.incident_id,
+    author_id = new.author_id,
+    analysis_id = new.analysis_id,
+    title = new.title,
+    inspection_note = new.inspection_note,
+    cause = new.cause,
+    action_note = new.action_note,
+    status = new.status,
+    created_at = new.created_at,
+    updated_at = new.updated_at,
+    deleted_at = new.deleted_at,
+    version = new.version;
+
+-- 제출 이력: 제출 당시 내용(snapshot)과 제출 후 version. 검토 전이면 reviewed_* 가 비어 있다
+INSERT INTO report_submission (id, response_id, submitted_by, submitted_version, snapshot, submitted_at,
+                               reviewed_by, decision, comment, reviewed_at)
+VALUES (1, 1, (SELECT id FROM member WHERE login_id = 'prod01'), 1,
+        JSON_OBJECT('alertId', '1', 'title', '1호기 체결 실패 점검', 'inspectionNote', '좌측 비트 마모 확인',
+                    'cause', '비트 마모', 'actionNote', '비트 교체 후 시험 체결 정상', 'analysisId', NULL,
+                    'authorId', (SELECT CAST(id AS CHAR) FROM member WHERE login_id = 'prod01'),
+                    'authorName', '생산담당1'),
+        '2026-12-17 15:30:00+09:00', (SELECT id FROM member WHERE login_id = 'quality01'), 'APPROVE',
+        '점검 내용 확인', '2026-12-17 16:30:00+09:00'),
+       (2, 3, (SELECT id FROM member WHERE login_id = 'prod01'), 1,
+        JSON_OBJECT('alertId', '5', 'title', '4호기 체결 실패 점검', 'inspectionNote', '좌측 나사 공급 불량 확인',
+                    'cause', '나사 공급 걸림', 'actionNote', '공급 장치 청소 후 정상 확인', 'analysisId', NULL,
+                    'authorId', (SELECT CAST(id AS CHAR) FROM member WHERE login_id = 'prod01'),
+                    'authorName', '생산담당1'),
+        '2026-12-19 09:40:00+09:00', NULL, NULL, NULL, NULL),
+       (3, 4, (SELECT id FROM member WHERE login_id = 'prod01'), 1,
+        JSON_OBJECT('alertId', '6', 'title', '5호기 체결 시간 증가 점검', 'inspectionNote', '체결 속도 설정 비교',
+                    'cause', NULL, 'actionNote', '설정값 재입력', 'analysisId', NULL,
+                    'authorId', (SELECT CAST(id AS CHAR) FROM member WHERE login_id = 'prod01'),
+                    'authorName', '생산담당1'),
+        '2026-12-19 10:30:00+09:00', (SELECT id FROM member WHERE login_id = 'quality01'), 'REJECT',
+        '원인 근거를 보완해 주세요.', '2026-12-19 11:00:00+09:00') AS new
+ON DUPLICATE KEY
+UPDATE
+    response_id = new.response_id,
+    submitted_by = new.submitted_by,
+    submitted_version = new.submitted_version,
+    snapshot = new.snapshot,
+    submitted_at = new.submitted_at,
+    reviewed_by = new.reviewed_by,
+    decision = new.decision,
+    comment = new.comment,
+    reviewed_at = new.reviewed_at;
