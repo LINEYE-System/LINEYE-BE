@@ -25,6 +25,13 @@ public interface ProductMapper {
     long countRelated(@Param("incidentId") Long incidentId, @Param("machineId") String machineId,
                       @Param("from") OffsetDateTime from, @Param("to") OffsetDateTime to);
 
+    List<Product> findLinkable(@Param("machineId") String machineId, @Param("ids") List<String> ids);
+
+    void linkToIncident(@Param("incidentId") Long incidentId, @Param("productId") String productId,
+                        @Param("reason") String reason, @Param("linkedBy") Long linkedBy);
+
+    int holdForLink(@Param("id") String id, @Param("fromStatus") ProductStatus fromStatus);
+
     List<ProductRun> findRuns(String productId);
 
     List<ProductAlert> findAlerts(String productId);

@@ -178,4 +178,31 @@
         AND version = #{version}
         AND status = #{fromStatus}
     </update>
+
+    <!-- A42 연결할 수 있는 제품: 요청한 id 중 같은 설비의 정규 생산 제품만 (id와 지금 상태) -->
+    <select id="findLinkable" resultType="com.lineye.lineye_be.product.dto.Product">
+        SELECT p.id, p.status
+        FROM product p
+        WHERE p.machine_id = #{machineId}
+        AND p.mode = 'PRODUCTION'
+        AND p.id IN
+        <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>
+    </select>
+
+    <!-- 이미 연결된 제품이면 아무것도 바꾸지 않는다 (처음 연결 사유 유지) -->
+    <insert id="linkToIncident">
+        INSERT INTO incident_product (incident_id, product_id, reason, linked_by)
+        VALUES (#{incidentId}, #{productId}, #{reason}, #{linkedBy})
+        ON DUPLICATE KEY UPDATE incident_id = incident_id
+    </insert>
+
+    <!-- A42 보류: 대기·준비였던 제품만 HOLD로. 이미 보류·승인·폐기면 0행(상태를 바꾸지 않음) -->
+    <update id="holdForLink">
+        UPDATE product
+        SET status = 'HOLD',
+        version = version + 1
+        WHERE id = #{id}
+        AND status = #{fromStatus}
+        AND status IN ('WAITING', 'READY')
+    </update>
 </mapper>
