@@ -50,4 +50,12 @@ public class ProductController {
                                             @AuthenticationPrincipal Jwt jwt) {
         return productService.inspect(id, Long.valueOf(jwt.getSubject()), request);
     }
+
+    // 품질 담당자만. 검사 결과와 근거를 확인한 뒤 사용 승인(APPROVE) 또는 폐기(SCRAP)
+    @PostMapping("/{id}/disposition")
+    @PreAuthorize("hasRole('QUALITY')")
+    public ProductResponse dispose(@PathVariable String id, @Valid @RequestBody DispositionRequest request,
+                                   @AuthenticationPrincipal Jwt jwt) {
+        return productService.dispose(id, Long.valueOf(jwt.getSubject()), request);
+    }
 }

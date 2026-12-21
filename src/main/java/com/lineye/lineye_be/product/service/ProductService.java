@@ -79,6 +79,53 @@ public class ProductService {
                 ProductResponse.from(findProduct(id)));
     }
 
+    // 사용 승인: 좌우 완료 + (READY 또는 HOLD+최신 검사 PASS) / 폐기: HOLD + 최신 검사 FAIL
+    // 검사 안 함·INCONCLUSIVE면 보류 유지(409). 자동 폐기는 하지 않는다
+    @Transactional
+    public ProductResponse dispose(String id, Long actorId, DispositionRequest request) {
+        Product product = findProduct(id);
+        ProductStatus from = product.getStatus();
+        if (isClosed(from)) {
+            throw new BusinessException(ErrorCode.STATE_CONFLICT, "이미 사용 승인되었거나 폐기된 제품입니다.");
+        }
+        boolean approve = request.decision() == DispositionDecision.APPROVE;
+        if (approve) {
+            checkApprovable(product);
+        } else {
+            checkScrappable(product);
+        }
+
+        ProductStatus to = approve ? ProductStatus.APPROVED : ProductStatus.SCRAPPED;
+        if (product.getVersion() != request.version() || productMapper.dispose(id, request.version(), from, to) == 0) {
+            throw new BusinessException(ErrorCode.VERSION_CONFLICT);
+        }
+        productMapper.insertEvent(id, actorId, null, null,
+                approve ? QualityEventType.APPROVE : QualityEventType.SCRAP, from, to, request.reason());
+        return ProductResponse.from(findProduct(id));
+    }
+
+    private void checkApprovable(Product product) {
+        if (!bothSidesDone(product)) {
+            throw new BusinessException(ErrorCode.STATE_CONFLICT, "좌우 체결이 모두 끝나야 사용 승인할 수 있습니다.");
+        }
+        if (product.getStatus() == ProductStatus.READY) {
+            return;
+        }
+        if (product.getStatus() != ProductStatus.HOLD || !isLatestInspection(product.getId(), InspectionResult.PASS)) {
+            throw new BusinessException(ErrorCode.STATE_CONFLICT, "최신 검사 결과가 PASS인 보류 제품만 사용 승인할 수 있습니다.");
+        }
+    }
+
+    private void checkScrappable(Product product) {
+        if (product.getStatus() != ProductStatus.HOLD || !isLatestInspection(product.getId(), InspectionResult.FAIL)) {
+            throw new BusinessException(ErrorCode.STATE_CONFLICT, "최신 검사 결과가 FAIL인 보류 제품만 폐기할 수 있습니다.");
+        }
+    }
+
+    private boolean isLatestInspection(String productId, InspectionResult expected) {
+        return expected.name().equals(productMapper.findLatestInspectionResult(productId));
+    }
+
     // 좌우 체결 작업이 모두 들어왔는지 (결과 OK/NOK와 상관없이)
     private boolean bothSidesDone(Product product) {
         return product.getLeftResult() != null && product.getRightResult() != null;

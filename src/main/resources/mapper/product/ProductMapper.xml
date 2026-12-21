@@ -129,4 +129,23 @@
         <include refid="selectInspection"/>
         WHERE i.id = #{id}
     </select>
+
+    <!-- 가장 최근 검사 결과 (없으면 null). 같은 시각이면 나중에 넣은 것 -->
+    <select id="findLatestInspectionResult" resultType="string">
+        SELECT result
+        FROM inspection
+        WHERE product_id = #{productId}
+        ORDER BY inspected_at DESC, id DESC
+        LIMIT 1
+    </select>
+
+    <!-- A16 사용 승인·폐기: 확인한 상태(fromStatus)와 version이 그대로일 때만. 아니면 0행 -->
+    <update id="dispose">
+        UPDATE product
+        SET status = #{toStatus},
+        version = version + 1
+        WHERE id = #{id}
+        AND version = #{version}
+        AND status = #{fromStatus}
+    </update>
 </mapper>
