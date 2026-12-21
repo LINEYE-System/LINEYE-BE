@@ -1,6 +1,7 @@
 package com.lineye.lineye_be.report.service;
 
 import com.lineye.lineye_be.alert.dto.Incident;
+import com.lineye.lineye_be.alert.dto.IncidentDetailResponse;
 import com.lineye.lineye_be.alert.dto.IncidentStatus;
 import com.lineye.lineye_be.alert.mapper.IncidentMapper;
 import com.lineye.lineye_be.global.error.BusinessException;
@@ -120,9 +121,40 @@ public class ResponseService {
         return ResponseRecordResponse.from(findResponse(id));
     }
 
+    // 조치 기록 승인·반려 + 제출본에 검토 결과 + 대응 건 REVIEWED·REJECTED. 하나라도 실패하면 모두 되돌린다
+    @Transactional
+    public ReviewResultResponse review(Long id, Long reviewerId, ReviewResponseRequest request) {
+        boolean approve = request.decision() == ReviewDecision.APPROVE;
+        if (!approve && (request.comment() == null || request.comment().isBlank())) {
+            throw BusinessException.invalidField("comment", "반려 사유를 입력해 주세요.");
+        }
+        ResponseRecord record = findResponse(id);
+        if (record.getStatus() != ResponseStatus.SUBMITTED) {
+            throw new BusinessException(ErrorCode.STATE_CONFLICT, "제출된 조치 기록만 검토할 수 있습니다.");
+        }
+        ResponseStatus next = approve ? ResponseStatus.APPROVED : ResponseStatus.REJECTED;
+        if (record.getVersion() != request.version() || responseMapper.review(id, request.version(), next) == 0) {
+            throw new BusinessException(ErrorCode.VERSION_CONFLICT);
+        }
+        if (responseMapper.reviewSubmission(id, reviewerId, request.decision(), request.comment()) == 0) {
+            throw new BusinessException(ErrorCode.STATE_CONFLICT, "검토할 제출본이 없습니다.");
+        }
+        IncidentStatus incidentNext = approve ? IncidentStatus.REVIEWED : IncidentStatus.REJECTED;
+        if (incidentMapper.markReviewed(record.getIncidentId(), incidentNext) == 0) {
+            throw new BusinessException(ErrorCode.STATE_CONFLICT, "대응 건이 검토할 수 있는 상태가 아닙니다.");
+        }
+        Incident incident = incidentMapper.findById(record.getIncidentId()).orElseThrow();
+        return new ReviewResultResponse(ResponseRecordResponse.from(findResponse(id)),
+                IncidentDetailResponse.IncidentInfo.from(incident));
+    }
+
     @Transactional(readOnly = true)
-    public ResponseRecordResponse getDetail(Long id) {
-        return ResponseRecordResponse.from(findResponse(id));
+    public ResponseDetailResponse getDetail(Long id) {
+        ResponseRecordResponse record = ResponseRecordResponse.from(findResponse(id));
+        List<ReviewHistoryItem> reviews = responseMapper.findSubmissions(id).stream()
+                .map(ReviewHistoryItem::from)
+                .toList();
+        return new ResponseDetailResponse(record, reviews);
     }
 
     @Transactional(readOnly = true)

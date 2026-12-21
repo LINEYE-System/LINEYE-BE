@@ -90,6 +90,15 @@
         AND status IN ('IN_PROGRESS', 'REJECTED')
     </update>
 
+    <!-- A36 보고 검토: 제출됨(SUBMITTED)에서만 승인 REVIEWED / 반려 REJECTED로 -->
+    <update id="markReviewed">
+        UPDATE incident
+        SET status = #{status},
+        version = version + 1
+        WHERE id = #{id}
+        AND status = 'SUBMITTED'
+    </update>
+
     <!-- A11 관련 작업: 같은 설비, 정규 생산(TEST 제외), 체결 종료 시각 [from, to) -->
     <sql id="relatedRunWhere">
         WHERE r.machine_id = #{machineId}

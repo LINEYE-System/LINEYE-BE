@@ -35,9 +35,9 @@ public class ResponseController {
         return responseService.update(id, Long.valueOf(jwt.getSubject()), request);
     }
 
-    // 생산, 품질 공통 조회. 삭제된 기록이면 404
+    // 생산, 품질 공통 조회. 삭제된 기록이면 404. 검토 이력(reviews)도 함께
     @GetMapping("/{id}")
-    public ResponseRecordResponse getDetail(@PathVariable Long id) {
+    public ResponseDetailResponse  getDetail(@PathVariable Long id) {
         return responseService.getDetail(id);
     }
 
@@ -64,5 +64,14 @@ public class ResponseController {
     public ResponseRecordResponse submit(@PathVariable Long id, @Valid @RequestBody SubmitResponseRequest request,
                                          @AuthenticationPrincipal Jwt jwt) {
         return responseService.submit(id, Long.valueOf(jwt.getSubject()), request.version());
+    }
+
+
+    // 품질 담당자만. 제출된(SUBMITTED) 기록을 승인하거나 사유와 함께 반려
+    @PostMapping("/{id}/review")
+    @PreAuthorize("hasRole('QUALITY')")
+    public ReviewResultResponse review(@PathVariable Long id, @Valid @RequestBody ReviewResponseRequest request,
+                                       @AuthenticationPrincipal Jwt jwt) {
+        return responseService.review(id, Long.valueOf(jwt.getSubject()), request);
     }
 }

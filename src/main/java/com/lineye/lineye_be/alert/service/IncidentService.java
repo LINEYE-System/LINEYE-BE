@@ -89,10 +89,13 @@ public class IncidentService {
 
     // 화면 버튼 표시용. 실제 요청이 오면 각 API 가 다시 검사
     private List<IncidentAction> allowedActions(Incident incident, Long memberId, Role role) {
-        if (role != Role.PRODUCTION) {
-            return List.of();
-        }
         List<IncidentAction> actions = new ArrayList<>();
+        if (role == Role.QUALITY) {
+            if (incident.getStatus() == IncidentStatus.SUBMITTED) {
+                actions.add(IncidentAction.REVIEW_RESPONSE);
+            }
+            return actions;
+        }
         if (incident.getStatus() == IncidentStatus.NEW) {
             actions.add(IncidentAction.CLAIM);
         }
@@ -103,5 +106,4 @@ public class IncidentService {
         }
         return actions;
     }
-
 }
