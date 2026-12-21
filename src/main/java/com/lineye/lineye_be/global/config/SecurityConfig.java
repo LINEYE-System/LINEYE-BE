@@ -2,9 +2,12 @@ package com.lineye.lineye_be.global.config;
 
 import com.lineye.lineye_be.global.error.BusinessException;
 import com.lineye.lineye_be.global.error.ErrorCode;
+import com.lineye.lineye_be.machine.security.ApiKeyAuthenticationFilter;
+import com.lineye.lineye_be.machine.service.ApiKeyService;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.core.annotation.Order;
 import org.springframework.http.HttpMethod;
 import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
@@ -19,6 +22,7 @@ import org.springframework.security.oauth2.server.resource.web.DefaultBearerToke
 import org.springframework.security.web.AuthenticationEntryPoint;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.access.AccessDeniedHandler;
+import org.springframework.security.web.authentication.AnonymousAuthenticationFilter;
 import org.springframework.web.servlet.HandlerExceptionResolver;
 
 @Configuration
@@ -31,6 +35,54 @@ public class SecurityConfig {
     };
 
     @Bean
+    @Order(1)
+    public SecurityFilterChain ingestSecurityFilterChain(
+            HttpSecurity http,
+            ApiKeyService apiKeyService,
+            @Qualifier("handlerExceptionResolver") HandlerExceptionResolver resolver
+    ) throws Exception {
+        AuthenticationEntryPoint unauthenticated = (request, response, e) ->
+                resolver.resolveException(
+                        request,
+                        response,
+                        null,
+                        new BusinessException(
+                                ErrorCode.UNAUTHENTICATED,
+                                "설비 인증이 필요합니다."
+                        )
+                );
+
+        AccessDeniedHandler forbidden = (request, response, e) ->
+                resolver.resolveException(
+                        request,
+                        response,
+                        null,
+                        new BusinessException(ErrorCode.FORBIDDEN)
+                );
+
+        http
+                .securityMatcher("/api/v1/ingest/**")
+                .csrf(csrf -> csrf.disable())
+                .sessionManagement(session ->
+                        session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+                .formLogin(form -> form.disable())
+                .httpBasic(basic -> basic.disable())
+                .logout(logout -> logout.disable())
+                .addFilterBefore(
+                        new ApiKeyAuthenticationFilter(apiKeyService, resolver),
+                        AnonymousAuthenticationFilter.class
+                )
+                .authorizeHttpRequests(auth -> auth
+                        .anyRequest().hasRole("MACHINE"))
+                .exceptionHandling(ex -> ex
+                        .authenticationEntryPoint(unauthenticated)
+                        .accessDeniedHandler(forbidden));
+
+        return http.build();
+    }
+
+    @Bean
+    @Order(2)
     public SecurityFilterChain securityFilterChain(
             HttpSecurity http,
             @Qualifier("handlerExceptionResolver") HandlerExceptionResolver resolver) throws Exception {
@@ -54,8 +106,6 @@ public class SecurityConfig {
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers(HttpMethod.POST, AUTH_APIS).permitAll()
                         .requestMatchers("/actuator/health").permitAll()
-                        // 설비 API는 A가 X-API-Key 필터를 따로 붙인다
-                        .requestMatchers("/api/v1/ingest/**").permitAll()
                         .anyRequest().authenticated())
                 // Authorization: Bearer 토큰을 JWT로 검증
                 .oauth2ResourceServer(oauth2 -> oauth2
