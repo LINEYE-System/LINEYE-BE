@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+
+<mapper namespace="com.lineye.lineye_be.machine.mapper.MachineMapper">
+
+    <update id="updateApiKeyHash">
+        UPDATE machine
+        SET api_key_hash = #{apiKeyHash}
+        WHERE id = #{machineId}
+    </update>
+
+    <select id="findIdByApiKeyHash" resultType="string">
+        SELECT id
+        FROM machine
+        WHERE api_key_hash = #{apiKeyHash}
+    </select>
+
+</mapper>
