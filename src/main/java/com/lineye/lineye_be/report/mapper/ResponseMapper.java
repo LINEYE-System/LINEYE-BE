@@ -13,6 +13,8 @@ public interface ResponseMapper {
 
     void insert(ResponseRecord record);
 
+    int update(ResponseRecord record);
+
     Optional<ResponseRecord> findById(Long id);
 
     List<ResponseRecord> search(@Param("cond") ResponseSearchCondition cond,

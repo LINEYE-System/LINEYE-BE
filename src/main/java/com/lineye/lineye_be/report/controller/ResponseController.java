@@ -27,6 +27,14 @@ public class ResponseController {
         return responseService.search(cond, page);
     }
 
+    // 생산 담당자 본인의 DRAFT·REJECTED 기록만
+    @PatchMapping("/{id}")
+    @PreAuthorize("hasRole('PRODUCTION')")
+    public ResponseRecordResponse update(@PathVariable Long id, @Valid @RequestBody UpdateResponseRequest request,
+                                         @AuthenticationPrincipal Jwt jwt) {
+        return responseService.update(id, Long.valueOf(jwt.getSubject()), request);
+    }
+
     // 생산, 품질 공통 조회. 삭제된 기록이면 404
     @GetMapping("/{id}")
     public ResponseRecordResponse getDetail(@PathVariable Long id) {

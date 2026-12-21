@@ -38,9 +38,8 @@ public class ResponseService {
         if (incidentMapper.countActiveResponses(incident.getId()) > 0) {
             throw new BusinessException(ErrorCode.STATE_CONFLICT, ALREADY_WRITTEN);
         }
-        if (request.analysisId() != null && responseMapper.countAnalysis(request.analysisId(), incident.getId()) == 0) {
-            throw BusinessException.invalidField("analysisId", "같은 대응 건의 AI 분석만 연결할 수 있습니다.");
-        }
+        validateAnalysis(request.analysisId(), incident.getId());
+
 
         ResponseRecord record = new ResponseRecord();
         record.setIncidentId(incident.getId());
@@ -60,6 +59,33 @@ public class ResponseService {
         return ResponseRecordResponse.from(findResponse(record.getId()));
     }
 
+    @Transactional
+    public ResponseRecordResponse update(Long id, Long memberId, UpdateResponseRequest request) {
+        ResponseRecord record = findResponse(id);
+        if (!memberId.equals(record.getAuthorId())) {
+            throw new BusinessException(ErrorCode.FORBIDDEN, "본인이 작성한 조치 기록만 수정할 수 있습니다.");
+        }
+        if (record.getStatus() != ResponseStatus.DRAFT && record.getStatus() != ResponseStatus.REJECTED) {
+            throw new BusinessException(ErrorCode.STATE_CONFLICT, "제출되었거나 승인된 조치 기록은 수정할 수 없습니다.");
+        }
+        if (record.getVersion() != request.version()) {
+            throw new BusinessException(ErrorCode.VERSION_CONFLICT);
+        }
+        validateAnalysis(request.analysisId(), record.getIncidentId());
+
+        record.setTitle(request.title());
+        record.setInspectionNote(request.inspectionNote());
+        record.setCause(request.cause());
+        record.setActionNote(request.actionNote());
+        record.setAnalysisId(request.analysisId());
+        // 조회와 변경 사이에 다른 요청이 먼저 바꿨을 수도 있어서, 바뀐 행 수로 한 번 더 확인
+        if (responseMapper.update(record) == 0) {
+            throw new BusinessException(ErrorCode.VERSION_CONFLICT);
+        }
+        return ResponseRecordResponse.from(findResponse(id));
+    }
+
+
     @Transactional(readOnly = true)
     public ResponseRecordResponse getDetail(Long id) {
         return ResponseRecordResponse.from(findResponse(id));
@@ -71,6 +97,13 @@ public class ResponseService {
                 .map(ResponseListItem::from)
                 .toList();
         return new ListResponse<>(items, responseMapper.count(cond));
+    }
+
+    // 연결하려는 AI 분석은 같은 대응 건의 것이어야 한다 (없으면 검사하지 않음)
+    private void validateAnalysis(Long analysisId, Long incidentId) {
+        if (analysisId != null && responseMapper.countAnalysis(analysisId, incidentId) == 0) {
+            throw BusinessException.invalidField("analysisId", "같은 대응 건의 AI 분석만 연결할 수 있습니다.");
+        }
     }
 
     private ResponseRecord findResponse(Long id) {

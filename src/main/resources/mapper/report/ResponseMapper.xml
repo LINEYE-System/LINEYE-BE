@@ -8,6 +8,22 @@
         VALUES (#{incidentId}, #{authorId}, #{analysisId}, #{title}, #{inspectionNote}, #{cause}, #{actionNote})
     </insert>
 
+    <!-- version은 화면이 보낸 값. 그사이 바뀌었거나 수정할 수 없는 상태면 0행이 바뀐다 -->
+    <update id="update">
+        UPDATE response_record
+        SET title = #{title},
+        inspection_note = #{inspectionNote},
+        cause = #{cause},
+        action_note = #{actionNote},
+        analysis_id = #{analysisId},
+        updated_at = CURRENT_TIMESTAMP(6),
+        version = version + 1
+        WHERE id = #{id}
+        AND version = #{version}
+        AND status IN ('DRAFT', 'REJECTED')
+        AND deleted_at IS NULL
+    </update>
+
     <!-- 상세와 목록이 같은 칸·같은 JOIN을 쓴다 -->
     <sql id="selectRecord">
         SELECT r.id, r.incident_id, i.machine_id, r.author_id, m.name AS author_name, r.analysis_id,
