@@ -23,6 +23,8 @@ public interface ResponseMapper {
 
     Optional<ResponseRecord> findById(Long id);
 
+    List<ResponseRecord> findByIncidentId(Long incidentId);
+
     List<ResponseRecord> search(@Param("cond") ResponseSearchCondition cond,
                                 @Param("limit") int limit, @Param("offset") int offset);
 

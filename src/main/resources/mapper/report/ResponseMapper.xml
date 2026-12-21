@@ -82,6 +82,14 @@
         AND r.deleted_at IS NULL
     </select>
 
+    <!-- A08 대응 건 상세의 responses[]: 삭제되지 않은 기록, 시간 순 -->
+    <select id="findByIncidentId" resultType="com.lineye.lineye_be.report.dto.ResponseRecord">
+        <include refid="selectRecord"/>
+        WHERE r.incident_id = #{incidentId}
+        AND r.deleted_at IS NULL
+        ORDER BY r.created_at, r.id
+    </select>
+
     <!-- 목록과 개수에 같은 조건을 쓴다. 삭제된 기록은 항상 뺀다 -->
     <sql id="searchWhere">
         WHERE r.deleted_at IS NULL
