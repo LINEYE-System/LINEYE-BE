@@ -2,11 +2,16 @@ package com.lineye.lineye_be.product.controller;
 
 import com.lineye.lineye_be.global.response.ListResponse;
 import com.lineye.lineye_be.global.response.PageQuery;
+import com.lineye.lineye_be.product.dto.HoldRequest;
 import com.lineye.lineye_be.product.dto.ProductDetailResponse;
 import com.lineye.lineye_be.product.dto.ProductResponse;
 import com.lineye.lineye_be.product.dto.ProductSearchCondition;
 import com.lineye.lineye_be.product.service.ProductService;
+import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.*;
 
 @RestController
@@ -27,5 +32,14 @@ public class ProductController {
     @GetMapping("/{id}")
     public ProductDetailResponse getDetail(@PathVariable String id) {
         return productService.getDetail(id);
+    }
+
+
+    // 품질 담당자만. 대기·준비 제품을 보류하거나, 이미 보류된 제품에 사유를 추가
+    @PostMapping("/{id}/hold")
+    @PreAuthorize("hasRole('QUALITY')")
+    public ProductResponse hold(@PathVariable String id, @Valid @RequestBody HoldRequest request,
+                                @AuthenticationPrincipal Jwt jwt) {
+        return productService.hold(id, Long.valueOf(jwt.getSubject()), request);
     }
 }

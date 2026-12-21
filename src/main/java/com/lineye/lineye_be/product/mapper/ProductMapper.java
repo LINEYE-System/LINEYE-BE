@@ -24,4 +24,11 @@ public interface ProductMapper {
     List<Inspection> findInspections(String productId);
 
     List<QualityEvent> findQualityEvents(String productId);
+
+    int hold(@Param("id") String id, @Param("version") int version);
+
+    void insertEvent(@Param("productId") String productId, @Param("actorId") Long actorId,
+                     @Param("incidentId") Long incidentId, @Param("inspectionId") Long inspectionId,
+                     @Param("type") QualityEventType type, @Param("fromStatus") ProductStatus fromStatus,
+                     @Param("toStatus") ProductStatus toStatus, @Param("reason") String reason);
 }

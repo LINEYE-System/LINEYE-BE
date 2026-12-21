@@ -36,6 +36,26 @@ public class ProductService {
                 productMapper.findQualityEvents(id).stream().map(ProductDetailResponse.QualityEventItem::from).toList());
     }
 
+    // 보류: 대기·준비 → HOLD, 이미 HOLD면 사유만 추가(상태 그대로, 이력·version은 늘어남)
+    @Transactional
+    public ProductResponse hold(String id, Long actorId, HoldRequest request) {
+        Product product = findProduct(id);
+        if (isClosed(product.getStatus())) {
+            throw new BusinessException(ErrorCode.STATE_CONFLICT, "사용 승인되었거나 폐기된 제품은 보류할 수 없습니다.");
+        }
+        if (product.getVersion() != request.version() || productMapper.hold(id, request.version()) == 0) {
+            throw new BusinessException(ErrorCode.VERSION_CONFLICT);
+        }
+        productMapper.insertEvent(id, actorId, null, null, QualityEventType.MANUAL_HOLD,
+                product.getStatus(), ProductStatus.HOLD, request.reason());
+        return ProductResponse.from(findProduct(id));
+    }
+
+    // 끝난 상태(사용 승인·폐기)는 더 바꿀 수 없다
+    private boolean isClosed(ProductStatus status) {
+        return status == ProductStatus.APPROVED || status == ProductStatus.SCRAPPED;
+    }
+
     private Product findProduct(String id) {
         return productMapper.findById(id)
                 .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "제품을 찾을 수 없습니다."));

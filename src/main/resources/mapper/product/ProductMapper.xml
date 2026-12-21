@@ -85,4 +85,23 @@
         WHERE e.product_id = #{productId}
         ORDER BY e.occurred_at, e.id
     </select>
+
+
+    <!-- A14 보류: 대기·준비·보류(사유 추가)에서만. 승인·폐기됐거나 version이 다르면 0행 -->
+    <update id="hold">
+        UPDATE product
+        SET status = 'HOLD',
+        version = version + 1
+        WHERE id = #{id}
+        AND version = #{version}
+        AND status IN ('WAITING', 'READY', 'HOLD')
+    </update>
+
+    <!-- 상태 변경 이력 한 줄. 모든 변경 API가 같은 트랜잭션 안에서 부른다 -->
+    <insert id="insertEvent">
+        INSERT INTO quality_event (product_id, actor_id, incident_id, inspection_id, event_type,
+        from_status, to_status, reason)
+        VALUES (#{productId}, #{actorId}, #{incidentId}, #{inspectionId}, #{type},
+        #{fromStatus}, #{toStatus}, #{reason})
+    </insert>
 </mapper>
