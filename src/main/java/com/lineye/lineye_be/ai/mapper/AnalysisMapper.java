@@ -2,6 +2,8 @@ package com.lineye.lineye_be.ai.mapper;
 
 import com.lineye.lineye_be.ai.dto.Analysis;
 import com.lineye.lineye_be.ai.dto.AnalysisSearchCondition;
+import com.lineye.lineye_be.ai.dto.AnalysisStatus;
+import com.lineye.lineye_be.ai.dto.IncidentState;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
 
@@ -17,4 +19,14 @@ public interface AnalysisMapper {
                           @Param("limit") int limit, @Param("offset") int offset);
 
     long count(@Param("cond") AnalysisSearchCondition cond);
+
+    boolean existsMachine(String machineId);
+
+    Optional<IncidentState> findIncidentState(Long incidentId);
+
+    void insert(Analysis analysis);
+
+    // PENDING인 분석만 결과로 바꾼다 (바뀐 행 수)
+    int complete(@Param("id") Long id, @Param("status") AnalysisStatus status,
+                 @Param("response") String response, @Param("errorCode") String errorCode);
 }
