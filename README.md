@@ -58,6 +58,9 @@ docker compose ps             # STATUS가 healthy인지 확인
 - 이상 대응 확인용 데이터도 함께 들어갑니다: 대응 건 1(M01, CLOSED) / 2(M01, NEW) / 3(M02, IN_PROGRESS, prod01 담당) / 4(M03, IN_PROGRESS,
   prod02 담당).
   2번을 접수해 본 뒤 되돌리려면 `UPDATE incident SET status = 'NEW', assignee_id = NULL, version = 0 WHERE id = 2;`
+- 조치 기록 확인용 데이터: 대응 건 5(M04, SUBMITTED) / 6(M05, REJECTED)와 조치 기록 1(대응 건 1, APPROVED) / 2(대응 건 4, DRAFT, prod02) /
+  3(대응 건 5, SUBMITTED) / 4(대응 건 6, REJECTED, 반려 사유 있음). 대응 건 3(prod01)에는 기록이 없어 새로 작성해 볼 수 있습니다.
+  시드는 파일 내용이 바뀔 때만 다시 실행되므로, 시험한 뒤 처음 상태로 되돌리려면 아래 "DB 초기화"를 하고 서버를 다시 켭니다.
 
 ### DB 초기화
 
@@ -112,6 +115,27 @@ docker compose up -d
 - 접수는 상세에서 받은 `incident.version`을 보냅니다. 409 `STATE_CONFLICT`(이미 접수됨) 또는 `VERSION_CONFLICT`(화면이 오래됨)를 받으면 상세를 다시 불러옵니다.
   품질 담당자는 403입니다.
 - `related-runs`는 `from`을 비우면 최초 경보 시각, `to`를 비우면 종료 시각(끝나지 않았으면 지금)을 씁니다. 같은 설비의 정규 생산 작업만, 시간 순입니다. 후보일 뿐 불량 확정이 아닙니다.
+
+### 조치 기록 (로그인 필요)
+
+| API                                  | 하는 일                | 요청                                                                    | 응답                       |
+|--------------------------------------|------------------------|-------------------------------------------------------------------------|----------------------------|
+| `GET /api/v1/responses`              | 목록                   | Query `alertId, machineId, authorId, status, q, from, to, page, size`   | 200 `{items, total}`       |
+| `GET /api/v1/responses/{id}`         | 상세                   | 없음                                                                    | 200 조치 기록              |
+| `POST /api/v1/responses`             | 작성 (대응 건 담당자)  | `{alertId, title, inspectionNote, cause?, actionNote, analysisId?}`     | 201 조치 기록 (DRAFT, v0)  |
+| `PATCH /api/v1/responses/{id}`       | 수정 (작성자)          | `{version, title, inspectionNote, cause?, actionNote, analysisId?}`     | 200 조치 기록              |
+| `DELETE /api/v1/responses/{id}`      | 삭제 (작성자)          | Query `version`                                                         | 204                        |
+| `POST /api/v1/responses/{id}/submit` | 제출 (작성자)          | `{version}`                                                             | 200 조치 기록 (SUBMITTED)  |
+
+- 조치 기록: `{id, alertId, machineId, title, inspectionNote, cause, actionNote, analysisId, authorId, authorName, status, version, createdAt, updatedAt}`.
+  `alertId`는 **대응 건** id입니다. 목록 항목과 대응 건 상세(A08)의 `responses[]`는 본문(점검·원인·조치)을 뺀 모양입니다.
+- 상태: `DRAFT`(작성 중) → `SUBMITTED`(검토 대기) → `APPROVED` / `REJECTED`, 반려되면 같은 기록을 고쳐 다시 제출합니다.
+- 대응 건당 진행 중(삭제되지 않은) 기록은 1개입니다. 작성은 대응 건이 `IN_PROGRESS`이고 담당자 본인일 때만 되며, 이미 있으면 409 `STATE_CONFLICT`입니다.
+- 수정은 작성자 본인의 `DRAFT`·`REJECTED`만, 삭제는 `DRAFT`만 됩니다. 수정은 내용 전체를 바꾸므로 `cause`·`analysisId`를 빼면 빈 값이 됩니다.
+  삭제는 표시만 하고 행은 남기며, 지운 기록은 목록·상세에 나오지 않습니다.
+- 제출하면 제출 당시 내용이 사본(`report_submission`)으로 저장되고, 대응 건 상태가 `SUBMITTED`로 바뀝니다.
+- 수정·삭제·제출은 상세에서 받은 `version`을 보냅니다. 409 `VERSION_CONFLICT`면 상세를 다시 불러옵니다. 남의 기록이거나 품질 담당자면 403입니다.
+- 목록의 `q`는 제목 검색, 기간은 작성 시각 기준 `[from, to)`, 최신 순입니다. 수정·삭제·제출 버튼은 `status`와 `authorId`(본인인지)로 표시합니다.
 
 ### 환경변수
 
