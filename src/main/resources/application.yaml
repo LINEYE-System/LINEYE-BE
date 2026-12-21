@@ -37,6 +37,8 @@ spring:
     locations: classpath:db/migration
     # local 프로필로 시드(R__local_seed)를 넣은 DB를 기본 프로필로 실행해도 검증 오류가 나지 않게 한다
     ignore-migration-patterns: "*:future,repeatable:missing"
+    # record로 결과를 받을 때 칸 순서가 아니라 이름으로 맞춘다
+    arg-name-based-constructor-auto-mapping: true
 
 mybatis:
   mapper-locations: classpath:mapper/**/*.xml

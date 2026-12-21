@@ -1,0 +1,81 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.lineye.lineye_be.ai.mapper.AnalysisContextMapper">
+
+    <!-- 설비·위치의 최근 정규 생산 작업 limit건. 아래 조회가 모두 이 범위와 JOIN한다 -->
+    <sql id="recentRuns">
+        (SELECT r.event_id
+        FROM tightening_run r
+        WHERE r.machine_id = #{machineId}
+        AND r.position = #{position}
+        AND r.mode = 'PRODUCTION'
+        ORDER BY r.sequence DESC
+        LIMIT #{limit}) recent
+    </sql>
+
+    <!-- 오래된 작업부터 (추세를 읽기 쉽게) -->
+    <select id="findRuns" resultType="com.lineye.lineye_be.ai.dto.AnalysisContext$RunItem">
+        SELECT r.sequence, r.ended_at, r.result, r.spc_status,
+        r.final_torque_nm, r.final_angle_deg, r.total_time_sec
+        FROM
+        <include refid="recentRuns"/>
+        JOIN tightening_run r ON r.event_id = recent.event_id
+        ORDER BY r.sequence
+    </select>
+
+    <!-- 설비 프로그램·위치의 지표별 최신 버전 기준 -->
+    <select id="findBaselines" resultType="com.lineye.lineye_be.ai.dto.MetricBaseline">
+        SELECT b.metric, b.center_line AS cl, b.i_ucl AS ucl, b.i_lcl AS lcl, b.mr_ucl
+        FROM spc_baseline b
+        JOIN machine m ON m.program_key = b.program_key
+        WHERE m.id = #{machineId}
+        AND b.position = #{position}
+        AND b.version = (SELECT MAX(b2.version)
+        FROM spc_baseline b2
+        WHERE b2.program_key = b.program_key
+        AND b2.position = b.position
+        AND b2.metric = b.metric)
+    </select>
+
+    <select id="countSignals" resultType="com.lineye.lineye_be.ai.dto.MetricSignal">
+        SELECT e.metric,
+        SUM(e.i_signal = 'ABNORMAL') AS i_abnormal,
+        SUM(e.mr_signal = 'ABNORMAL') AS mr_abnormal
+        FROM
+        <include refid="recentRuns"/>
+        JOIN spc_evaluation e ON e.run_id = recent.event_id
+        GROUP BY e.metric
+    </select>
+
+    <select id="summarizeSteps" resultType="com.lineye.lineye_be.ai.dto.AnalysisContext$StepSummary">
+        SELECT s.step_no, s.name, COUNT(*) AS count, SUM(s.result = 'NOK') AS nok_count,
+        ROUND(AVG(s.torque_nm), 4) AS torque_mean,
+        ROUND(AVG(s.angle_deg), 4) AS angle_mean,
+        ROUND(AVG(s.time_sec), 4) AS time_mean
+        FROM
+        <include refid="recentRuns"/>
+        JOIN tightening_step s ON s.run_id = recent.event_id
+        GROUP BY s.step_no, s.name
+        ORDER BY s.step_no
+    </select>
+
+    <select id="findAlerts" resultType="com.lineye.lineye_be.ai.dto.AnalysisContext$AlertItem">
+        SELECT a.type, a.metrics, a.occurred_at
+        FROM
+        <include refid="recentRuns"/>
+        JOIN alert a ON a.run_id = recent.event_id
+        ORDER BY a.occurred_at, a.id
+    </select>
+
+    <!-- 같은 설비의 승인된 조치 기록 최근 3건 -->
+    <select id="findHistory" resultType="com.lineye.lineye_be.ai.dto.AnalysisContext$HistoryItem">
+        SELECT r.title, r.cause, r.action_note
+        FROM response_record r
+        JOIN incident i ON i.id = r.incident_id
+        WHERE i.machine_id = #{machineId}
+        AND r.status = 'APPROVED'
+        AND r.deleted_at IS NULL
+        ORDER BY r.updated_at DESC, r.id DESC
+        LIMIT 3
+    </select>
+</mapper>
