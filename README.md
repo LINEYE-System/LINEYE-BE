@@ -60,6 +60,8 @@ docker compose ps             # STATUS가 healthy인지 확인
   2번을 접수해 본 뒤 되돌리려면 `UPDATE incident SET status = 'NEW', assignee_id = NULL, version = 0 WHERE id = 2;`
 - 조치 기록 확인용 데이터: 대응 건 5(M04, SUBMITTED) / 6(M05, REJECTED)와 조치 기록 1(대응 건 1, APPROVED) / 2(대응 건 4, DRAFT, prod02) /
   3(대응 건 5, SUBMITTED, 검토 대기) / 4(대응 건 6, REJECTED, 반려 사유 있음). 대응 건 3(prod01)에는 기록이 없어 새로 작성해 볼 수 있습니다.
+- 제품 품질 확인용 데이터: 제품 P-SEED-001~011. 보류(HOLD) 001·002·005, 준비(READY) 003·006, 대기(WAITING) 010(왼쪽만 체결, 대응 건 3의
+  영향 후보), 검사 결과가 있는 보류 007(PASS, 승인 가능)·008(FAIL, 폐기 가능)·009(INCONCLUSIVE, 승인·폐기 불가), 끝난 제품 004(SCRAPPED)·011(APPROVED).
   시드는 파일 내용이 바뀔 때만 다시 실행되므로, 시험한 뒤 처음 상태로 되돌리려면 아래 "DB 초기화"를 하고 서버를 다시 켭니다.
 
 ### DB 초기화
@@ -111,7 +113,8 @@ docker compose up -d
 - id는 숫자 문자열(`"2"`), `runId`는 UUID입니다. 시각은 `+09:00`이 붙은 ISO 8601이며, 주소에 직접 넣을 때 `+`는 `%2B`로 씁니다(axios `params`는 자동 변환).
 - 목록 기간은 최근 경보 시각(`lastAt`) 기준 `[from, to)`이고 최근 순입니다. `type`은 `NOK`·`SPC`·`NOT_EVALUATED`, `status`는 `NEW`·
   `IN_PROGRESS`·`SUBMITTED`·`REVIEWED`·`REJECTED`·`CLOSED`입니다.
-- 버튼은 `allowedActions`로 표시합니다: `CLAIM`(접수), `WRITE_RESPONSE`(조치 기록 작성), `REVIEW_RESPONSE`(보고 검토, 품질 담당자). 서버는 요청 때 다시 검사합니다.
+- 버튼은 `allowedActions`로 표시합니다: `CLAIM`(접수), `WRITE_RESPONSE`(조치 기록 작성), `REVIEW_RESPONSE`(보고 검토, 품질 담당자),
+  `LINK_PRODUCTS`(영향 제품 연결·보류, 품질 담당자). 서버는 요청 때 다시 검사합니다.
 - 접수는 상세에서 받은 `incident.version`을 보냅니다. 409 `STATE_CONFLICT`(이미 접수됨) 또는 `VERSION_CONFLICT`(화면이 오래됨)를 받으면 상세를 다시 불러옵니다.
   품질 담당자는 403입니다.
 - `related-runs`는 `from`을 비우면 최초 경보 시각, `to`를 비우면 종료 시각(끝나지 않았으면 지금)을 씁니다. 같은 설비의 정규 생산 작업만, 시간 순입니다. 후보일 뿐 불량 확정이 아닙니다.
@@ -149,6 +152,34 @@ docker compose up -d
 - 반려는 `comment`(사유)가 필수입니다. 없으면 400 `fieldErrors: comment`. 승인은 의견 없이도 됩니다.
 - `SUBMITTED`인 기록만 검토할 수 있고(아니면 409 `STATE_CONFLICT`), `version`이 다르면 409 `VERSION_CONFLICT`입니다. 생산 담당자는 403입니다.
 - 검토 결과는 제출 사본에 남아 상세의 `reviews`로 볼 수 있습니다. 보고 승인은 설비 재가동이나 제품 사용 승인과 별개입니다.
+
+### 제품 품질 (로그인 필요)
+
+| API                                         | 하는 일                     | 요청                                                         | 응답                                                          |
+|---------------------------------------------|-----------------------------|--------------------------------------------------------------|---------------------------------------------------------------|
+| `GET /api/v1/products`                      | 제품 목록                   | Query `from, to, machineId, productId, status, page, size`   | 200 `{items, total}`                                          |
+| `GET /api/v1/products/{id}`                 | 제품 상세                   | 없음                                                         | 200 `{product, runs, alerts, inspections, qualityEvents}`     |
+| `POST /api/v1/products/{id}/hold`           | 보류 (품질 담당자)          | `{version, reason}`                                          | 200 제품                                                      |
+| `POST /api/v1/products/{id}/inspections`    | 모의 외부 검사 기록 (품질)  | `{version, result: PASS \| FAIL \| INCONCLUSIVE, note}`      | 201 `{inspection, product}`                                   |
+| `POST /api/v1/products/{id}/disposition`    | 사용 승인·폐기 (품질)       | `{version, decision: APPROVE \| SCRAP, reason}`              | 200 제품                                                      |
+| `GET /api/v1/alerts/{id}/related-products`  | 영향 제품 후보              | Query `from, to, page, size`                                 | 200 `{items, page, size, total}`                              |
+| `POST /api/v1/alerts/{id}/related-products` | 영향 제품 연결·보류 (품질)  | `{version, productIds, reason}`                              | 200 `{incident, heldProductIds}`                              |
+
+- 제품: `{id, machineId, status, leftResult, rightResult, holdReason, createdAt, version}`. 제품 id는 원래 값(`P-001`)입니다.
+  `leftResult`·`rightResult`는 좌우 체결 결과(OK/NOK, 아직 없으면 `null`), `holdReason`은 HOLD일 때 가장 최근 보류 사유입니다.
+- 상태: `WAITING`(좌우 대기) / `READY`(좌우 완료·정상) → `HOLD`(보류) → `APPROVED`(사용 승인) / `SCRAPPED`(폐기).
+  승인·폐기된 제품은 바꿀 수 없습니다(409). 모든 변경은 상세의 `qualityEvents`에 남습니다.
+- 보류: `WAITING`·`READY` → `HOLD`. 이미 `HOLD`면 사유만 추가됩니다.
+- 검사: `HOLD` 제품만 기록하고, `PASS`는 좌우 체결이 모두 있어야 합니다. 상태는 `HOLD` 그대로이고 `version`만 올라갑니다.
+  실제 물리 검사가 아니라 외부에서 한 것으로 가정한 검사 결과와 근거를 남기는 것입니다.
+- 사용 승인: 좌우 완료 + (`READY` 또는 `HOLD` + 최신 검사 `PASS`). 폐기: `HOLD` + 최신 검사 `FAIL`.
+  검사 전이거나 `INCONCLUSIVE`면 보류가 유지됩니다(409). NOK·SPC 이상으로 자동 폐기하지 않습니다.
+- 목록은 시험 가동 제품을 빼고, 기간은 제품 생성 시각 기준 `[from, to)`, 최신 순입니다. `productId`는 일부만 넣어도 찾습니다.
+- 영향 제품 후보: 같은 설비에서 기간 안에 정규 생산 체결 작업이 있는 제품 + 이 대응 건에 이미 연결된 제품입니다. 항목에 `linked`·`linkReason`이
+  붙습니다. 기간 기본값은 `related-runs`와 같고, 첫 체결 시각 순입니다. 후보일 뿐 불량 확정이 아닙니다.
+- 연결·보류의 `version`은 **대응 건**의 version이며, 성공하면 대응 건 version이 올라갑니다. `WAITING`·`READY`만 `HOLD`가 되고(`heldProductIds`),
+  이미 보류·승인·폐기된 제품은 연결만 합니다. 다른 설비·시험 가동·없는 제품이 섞이면 400(`fieldErrors: productIds`), 종료된 대응 건은 409입니다.
+- 변경 API는 상세에서 받은 `version`을 보냅니다. 409 `VERSION_CONFLICT`면 다시 불러옵니다. 생산 담당자는 403입니다.
 
 ### 환경변수
 
