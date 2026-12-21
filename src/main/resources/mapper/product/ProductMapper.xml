@@ -1,0 +1,208 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.lineye.lineye_be.product.mapper.ProductMapper">
+
+    <!-- 목록·상세가 같은 칸을 쓴다. 제품당 좌우 작업은 위치별 1건(UNIQUE product_id, position)
+         보류 사유는 HOLD일 때만, 가장 최근 보류 이벤트(자동·수동)의 사유 -->
+    <sql id="productColumns">
+        p.id, p.machine_id, p.status,
+        (SELECT r.result FROM tightening_run r WHERE r.product_id = p.id AND r.position = 'L') AS left_result,
+        (SELECT r.result FROM tightening_run r WHERE r.product_id = p.id AND r.position = 'R') AS right_result,
+        CASE WHEN p.status = 'HOLD' THEN
+        (SELECT e.reason FROM quality_event e
+        WHERE e.product_id = p.id AND e.event_type IN ('AUTO_HOLD', 'MANUAL_HOLD')
+        ORDER BY e.occurred_at DESC, e.id DESC LIMIT 1)
+        END AS hold_reason,
+        p.created_at, p.version
+    </sql>
+
+    <sql id="selectProduct">
+        SELECT <include refid="productColumns"/>
+        FROM product p
+    </sql>
+
+    <!-- 목록과 개수에 같은 조건을 쓴다. 시험 가동(TEST) 제품은 품질 업무 대상이 아니라 뺀다 -->
+    <sql id="searchWhere">
+        WHERE p.mode = 'PRODUCTION'
+        <if test="cond.machineId != null">AND p.machine_id = #{cond.machineId}</if>
+        <if test="cond.productId != null and cond.productId != ''">AND p.id LIKE CONCAT('%', #{cond.productId}, '%')
+        </if>
+        <if test="cond.status != null">AND p.status = #{cond.status}</if>
+        <if test="cond.from != null">AND p.created_at &gt;= #{cond.from}</if>
+        <if test="cond.to != null">AND p.created_at &lt; #{cond.to}</if>
+    </sql>
+
+    <select id="search" resultType="com.lineye.lineye_be.product.dto.Product">
+        <include refid="selectProduct"/>
+        <include refid="searchWhere"/>
+        ORDER BY p.created_at DESC, p.id DESC
+        LIMIT #{limit} OFFSET #{offset}
+    </select>
+
+    <select id="count" resultType="long">
+        SELECT COUNT(*)
+        FROM product p
+        <include refid="searchWhere"/>
+    </select>
+
+
+    <!-- 상세는 시험 가동 제품도 볼 수 있다 -->
+    <select id="findById" resultType="com.lineye.lineye_be.product.dto.Product">
+        <include refid="selectProduct"/>
+        WHERE p.id = #{id}
+    </select>
+
+    <!-- A41 영향 제품: 같은 설비의 정규 생산 제품 중 [from, to)에 체결 작업이 있는 것 + 이미 연결된 것(기간 밖이어도)
+     정렬은 첫 체결 시각 순 -->
+    <sql id="relatedFrom">
+        FROM product p
+        LEFT JOIN incident_product ip ON ip.product_id = p.id AND ip.incident_id = #{incidentId}
+        WHERE p.machine_id = #{machineId}
+        AND p.mode = 'PRODUCTION'
+        AND (ip.product_id IS NOT NULL
+        OR EXISTS (SELECT 1 FROM tightening_run r
+        WHERE r.product_id = p.id AND r.mode = 'PRODUCTION'
+        AND r.ended_at &gt;= #{from} AND r.ended_at &lt; #{to}))
+    </sql>
+
+    <select id="findRelated" resultType="com.lineye.lineye_be.product.dto.RelatedProduct">
+        SELECT <include refid="productColumns"/>,
+        ip.product_id IS NOT NULL AS linked, ip.reason AS link_reason
+        <include refid="relatedFrom"/>
+        ORDER BY (SELECT MIN(r.ended_at) FROM tightening_run r WHERE r.product_id = p.id), p.id
+        LIMIT #{limit} OFFSET #{offset}
+    </select>
+
+    <select id="countRelated" resultType="long">
+        SELECT COUNT(*)
+        <include refid="relatedFrom"/>
+    </select>
+
+    <select id="findRuns" resultType="com.lineye.lineye_be.product.dto.ProductRun">
+        SELECT r.event_id AS run_id, r.position, r.ended_at, r.result, r.spc_status,
+        r.final_torque_nm, r.final_angle_deg, r.total_time_sec
+        FROM tightening_run r
+        WHERE r.product_id = #{productId}
+        ORDER BY r.ended_at, r.event_id
+    </select>
+
+    <!-- 이 제품의 작업에서 난 경보. metrics(JSON 배열)는 A08과 같은 방식으로 이어 붙인다 -->
+    <select id="findAlerts" resultType="com.lineye.lineye_be.product.dto.ProductAlert">
+        SELECT a.id, a.incident_id, a.run_id, a.type,
+        (SELECT GROUP_CONCAT(j.metric ORDER BY j.ord)
+        FROM JSON_TABLE(a.metrics, '$[*]' COLUMNS (ord FOR ORDINALITY, metric varchar(20) PATH '$')) j) AS metrics,
+        a.occurred_at
+        FROM alert a
+        JOIN tightening_run r ON r.event_id = a.run_id
+        WHERE r.product_id = #{productId}
+        ORDER BY a.occurred_at, a.id
+    </select>
+
+    <sql id="selectInspection">
+        SELECT i.id, i.result, i.note, i.inspector_id, m.name AS inspector_name, i.inspected_at
+        FROM inspection i
+        JOIN member m ON m.id = i.inspector_id
+    </sql>
+
+    <select id="findInspections" resultType="com.lineye.lineye_be.product.dto.Inspection">
+        <include refid="selectInspection"/>
+        WHERE i.product_id = #{productId}
+        ORDER BY i.inspected_at, i.id
+    </select>
+
+    <!-- 자동 처리 이벤트는 actor가 없어서 LEFT JOIN -->
+    <select id="findQualityEvents" resultType="com.lineye.lineye_be.product.dto.QualityEvent">
+        SELECT e.id, e.event_type, e.from_status, e.to_status, e.reason,
+        e.actor_id, m.name AS actor_name, e.incident_id, e.inspection_id, e.occurred_at
+        FROM quality_event e
+        LEFT JOIN member m ON m.id = e.actor_id
+        WHERE e.product_id = #{productId}
+        ORDER BY e.occurred_at, e.id
+    </select>
+
+
+    <!-- A14 보류: 대기·준비·보류(사유 추가)에서만. 승인·폐기됐거나 version이 다르면 0행 -->
+    <update id="hold">
+        UPDATE product
+        SET status = 'HOLD',
+        version = version + 1
+        WHERE id = #{id}
+        AND version = #{version}
+        AND status IN ('WAITING', 'READY', 'HOLD')
+    </update>
+
+    <!-- 상태 변경 이력 한 줄. 모든 변경 API가 같은 트랜잭션 안에서 부른다 -->
+    <insert id="insertEvent">
+        INSERT INTO quality_event (product_id, actor_id, incident_id, inspection_id, event_type,
+        from_status, to_status, reason)
+        VALUES (#{productId}, #{actorId}, #{incidentId}, #{inspectionId}, #{type},
+        #{fromStatus}, #{toStatus}, #{reason})
+    </insert>
+
+
+    <!-- A15 검사 기록: 상태는 HOLD 그대로, version만 올린다. 보류가 아니거나 version이 다르면 0행 -->
+    <update id="inspect">
+        UPDATE product
+        SET version = version + 1
+        WHERE id = #{id}
+        AND version = #{version}
+        AND status = 'HOLD'
+    </update>
+
+    <!-- 검사 시각은 DB 기본값 -->
+    <insert id="insertInspection" useGeneratedKeys="true" keyColumn="id" keyProperty="id">
+        INSERT INTO inspection (product_id, inspector_id, result, note)
+        VALUES (#{productId}, #{inspectorId}, #{result}, #{note})
+    </insert>
+
+    <select id="findInspection" resultType="com.lineye.lineye_be.product.dto.Inspection">
+        <include refid="selectInspection"/>
+        WHERE i.id = #{id}
+    </select>
+
+    <!-- 가장 최근 검사 결과 (없으면 null). 같은 시각이면 나중에 넣은 것 -->
+    <select id="findLatestInspectionResult" resultType="string">
+        SELECT result
+        FROM inspection
+        WHERE product_id = #{productId}
+        ORDER BY inspected_at DESC, id DESC
+        LIMIT 1
+    </select>
+
+    <!-- A16 사용 승인·폐기: 확인한 상태(fromStatus)와 version이 그대로일 때만. 아니면 0행 -->
+    <update id="dispose">
+        UPDATE product
+        SET status = #{toStatus},
+        version = version + 1
+        WHERE id = #{id}
+        AND version = #{version}
+        AND status = #{fromStatus}
+    </update>
+
+    <!-- A42 연결할 수 있는 제품: 요청한 id 중 같은 설비의 정규 생산 제품만 (id와 지금 상태) -->
+    <select id="findLinkable" resultType="com.lineye.lineye_be.product.dto.Product">
+        SELECT p.id, p.status
+        FROM product p
+        WHERE p.machine_id = #{machineId}
+        AND p.mode = 'PRODUCTION'
+        AND p.id IN
+        <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>
+    </select>
+
+    <!-- 이미 연결된 제품이면 아무것도 바꾸지 않는다 (처음 연결 사유 유지) -->
+    <insert id="linkToIncident">
+        INSERT INTO incident_product (incident_id, product_id, reason, linked_by)
+        VALUES (#{incidentId}, #{productId}, #{reason}, #{linkedBy})
+        ON DUPLICATE KEY UPDATE incident_id = incident_id
+    </insert>
+
+    <!-- A42 보류: 대기·준비였던 제품만 HOLD로. 이미 보류·승인·폐기면 0행(상태를 바꾸지 않음) -->
+    <update id="holdForLink">
+        UPDATE product
+        SET status = 'HOLD',
+        version = version + 1
+        WHERE id = #{id}
+        AND status = #{fromStatus}
+        AND status IN ('WAITING', 'READY')
+    </update>
+</mapper>

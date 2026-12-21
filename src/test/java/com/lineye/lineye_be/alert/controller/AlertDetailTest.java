@@ -87,9 +87,11 @@ class AlertDetailTest {
                 .andExpect(jsonPath("$.incident.assigneeName").value("상세테스트"))
                 .andExpect(jsonPath("$.allowedActions[0]").value("WRITE_RESPONSE"));
 
+        // 품질 담당자에게는 작성 대신 제품 연결(끝나지 않은 대응 건)만 보인다
         mockMvc.perform(get("/api/v1/alerts/{id}", id).header(HttpHeaders.AUTHORIZATION, "Bearer " + qualityToken))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.allowedActions", empty()));
+                .andExpect(jsonPath("$.allowedActions.length()").value(1))
+                .andExpect(jsonPath("$.allowedActions[0]").value("LINK_PRODUCTS"));
     }
 
     @Test
@@ -118,8 +120,9 @@ class AlertDetailTest {
 
         mockMvc.perform(get("/api/v1/alerts/{id}", id).header(HttpHeaders.AUTHORIZATION, "Bearer " + qualityToken))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.allowedActions.length()").value(1))
-                .andExpect(jsonPath("$.allowedActions[0]").value("REVIEW_RESPONSE"));
+                .andExpect(jsonPath("$.allowedActions.length()").value(2))
+                .andExpect(jsonPath("$.allowedActions[0]").value("REVIEW_RESPONSE"))
+                .andExpect(jsonPath("$.allowedActions[1]").value("LINK_PRODUCTS"));
 
         mockMvc.perform(get("/api/v1/alerts/{id}", id).header(HttpHeaders.AUTHORIZATION, "Bearer " + producerToken))
                 .andExpect(jsonPath("$.allowedActions", empty()));

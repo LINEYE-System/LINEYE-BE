@@ -99,6 +99,15 @@
         AND status = 'SUBMITTED'
     </update>
 
+    <!-- A42 영향 제품 연결: 상태는 그대로, 사람이 바꾼 것이라 version만 올린다. 종료됐거나 version이 다르면 0행 -->
+    <update id="increaseVersion">
+        UPDATE incident
+        SET version = version + 1
+        WHERE id = #{id}
+        AND version = #{version}
+        AND status &lt;&gt; 'CLOSED'
+    </update>
+
     <!-- A11 관련 작업: 같은 설비, 정규 생산(TEST 제외), 체결 종료 시각 [from, to) -->
     <sql id="relatedRunWhere">
         WHERE r.machine_id = #{machineId}

@@ -94,6 +94,9 @@ public class IncidentService {
             if (incident.getStatus() == IncidentStatus.SUBMITTED) {
                 actions.add(IncidentAction.REVIEW_RESPONSE);
             }
+            if (incident.getStatus() != IncidentStatus.CLOSED) {
+                actions.add(IncidentAction.LINK_PRODUCTS);
+            }
             return actions;
         }
         if (incident.getStatus() == IncidentStatus.NEW) {
