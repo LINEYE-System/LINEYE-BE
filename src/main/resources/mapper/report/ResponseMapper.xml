@@ -66,6 +66,29 @@
         WHERE r.id = #{id}
     </insert>
 
+    <!-- A36 검토: 제출됨(SUBMITTED)만 승인(APPROVED)·반려(REJECTED)로. version이 다르면 0행 -->
+    <update id="review">
+        UPDATE response_record
+        SET status = #{status},
+        updated_at = CURRENT_TIMESTAMP(6),
+        version = version + 1
+        WHERE id = #{id}
+        AND version = #{version}
+        AND status = 'SUBMITTED'
+        AND deleted_at IS NULL
+    </update>
+
+    <!-- 검토 대기(decision IS NULL) 제출본에 검토 결과를 적는다. 제출 1번에 대기 행은 1개 -->
+    <update id="reviewSubmission">
+        UPDATE report_submission
+        SET reviewed_by = #{reviewerId},
+        decision = #{decision},
+        comment = #{comment},
+        reviewed_at = CURRENT_TIMESTAMP(6)
+        WHERE response_id = #{responseId}
+        AND decision IS NULL
+    </update>
+
     <!-- 상세와 목록이 같은 칸·같은 JOIN을 쓴다 -->
     <sql id="selectRecord">
         SELECT r.id, r.incident_id, i.machine_id, r.author_id, m.name AS author_name, r.analysis_id,

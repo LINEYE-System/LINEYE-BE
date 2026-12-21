@@ -65,4 +65,13 @@ public class ResponseController {
                                          @AuthenticationPrincipal Jwt jwt) {
         return responseService.submit(id, Long.valueOf(jwt.getSubject()), request.version());
     }
+
+
+    // 품질 담당자만. 제출된(SUBMITTED) 기록을 승인하거나 사유와 함께 반려
+    @PostMapping("/{id}/review")
+    @PreAuthorize("hasRole('QUALITY')")
+    public ReviewResultResponse review(@PathVariable Long id, @Valid @RequestBody ReviewResponseRequest request,
+                                       @AuthenticationPrincipal Jwt jwt) {
+        return responseService.review(id, Long.valueOf(jwt.getSubject()), request);
+    }
 }
