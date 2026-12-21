@@ -59,7 +59,7 @@ docker compose ps             # STATUS가 healthy인지 확인
   prod02 담당).
   2번을 접수해 본 뒤 되돌리려면 `UPDATE incident SET status = 'NEW', assignee_id = NULL, version = 0 WHERE id = 2;`
 - 조치 기록 확인용 데이터: 대응 건 5(M04, SUBMITTED) / 6(M05, REJECTED)와 조치 기록 1(대응 건 1, APPROVED) / 2(대응 건 4, DRAFT, prod02) /
-  3(대응 건 5, SUBMITTED) / 4(대응 건 6, REJECTED, 반려 사유 있음). 대응 건 3(prod01)에는 기록이 없어 새로 작성해 볼 수 있습니다.
+  3(대응 건 5, SUBMITTED, 검토 대기) / 4(대응 건 6, REJECTED, 반려 사유 있음). 대응 건 3(prod01)에는 기록이 없어 새로 작성해 볼 수 있습니다.
   시드는 파일 내용이 바뀔 때만 다시 실행되므로, 시험한 뒤 처음 상태로 되돌리려면 아래 "DB 초기화"를 하고 서버를 다시 켭니다.
 
 ### DB 초기화
@@ -111,7 +111,7 @@ docker compose up -d
 - id는 숫자 문자열(`"2"`), `runId`는 UUID입니다. 시각은 `+09:00`이 붙은 ISO 8601이며, 주소에 직접 넣을 때 `+`는 `%2B`로 씁니다(axios `params`는 자동 변환).
 - 목록 기간은 최근 경보 시각(`lastAt`) 기준 `[from, to)`이고 최근 순입니다. `type`은 `NOK`·`SPC`·`NOT_EVALUATED`, `status`는 `NEW`·
   `IN_PROGRESS`·`SUBMITTED`·`REVIEWED`·`REJECTED`·`CLOSED`입니다.
-- 버튼은 `allowedActions`로 표시합니다: `CLAIM`(접수), `WRITE_RESPONSE`(조치 기록 작성). 서버는 요청 때 다시 검사합니다.
+- 버튼은 `allowedActions`로 표시합니다: `CLAIM`(접수), `WRITE_RESPONSE`(조치 기록 작성), `REVIEW_RESPONSE`(보고 검토, 품질 담당자). 서버는 요청 때 다시 검사합니다.
 - 접수는 상세에서 받은 `incident.version`을 보냅니다. 409 `STATE_CONFLICT`(이미 접수됨) 또는 `VERSION_CONFLICT`(화면이 오래됨)를 받으면 상세를 다시 불러옵니다.
   품질 담당자는 403입니다.
 - `related-runs`는 `from`을 비우면 최초 경보 시각, `to`를 비우면 종료 시각(끝나지 않았으면 지금)을 씁니다. 같은 설비의 정규 생산 작업만, 시간 순입니다. 후보일 뿐 불량 확정이 아닙니다.
@@ -121,7 +121,7 @@ docker compose up -d
 | API                                  | 하는 일                | 요청                                                                    | 응답                       |
 |--------------------------------------|------------------------|-------------------------------------------------------------------------|----------------------------|
 | `GET /api/v1/responses`              | 목록                   | Query `alertId, machineId, authorId, status, q, from, to, page, size`   | 200 `{items, total}`       |
-| `GET /api/v1/responses/{id}`         | 상세                   | 없음                                                                    | 200 조치 기록              |
+| `GET /api/v1/responses/{id}`         | 상세                   | 없음                                                                    | 200 조치 기록 + `reviews`  |
 | `POST /api/v1/responses`             | 작성 (대응 건 담당자)  | `{alertId, title, inspectionNote, cause?, actionNote, analysisId?}`     | 201 조치 기록 (DRAFT, v0)  |
 | `PATCH /api/v1/responses/{id}`       | 수정 (작성자)          | `{version, title, inspectionNote, cause?, actionNote, analysisId?}`     | 200 조치 기록              |
 | `DELETE /api/v1/responses/{id}`      | 삭제 (작성자)          | Query `version`                                                         | 204                        |
@@ -136,6 +136,19 @@ docker compose up -d
 - 제출하면 제출 당시 내용이 사본(`report_submission`)으로 저장되고, 대응 건 상태가 `SUBMITTED`로 바뀝니다.
 - 수정·삭제·제출은 상세에서 받은 `version`을 보냅니다. 409 `VERSION_CONFLICT`면 상세를 다시 불러옵니다. 남의 기록이거나 품질 담당자면 403입니다.
 - 목록의 `q`는 제목 검색, 기간은 작성 시각 기준 `[from, to)`, 최신 순입니다. 수정·삭제·제출 버튼은 `status`와 `authorId`(본인인지)로 표시합니다.
+- 상세의 `reviews`는 제출·검토 이력입니다(제출 순서): `[{submittedVersion, submittedAt, decision, comment, reviewerId, reviewerName, reviewedAt}]`.
+  검토 대기면 `decision`부터 `null`, 제출한 적 없으면 `[]`입니다. 반려 사유는 마지막 `REJECT` 항목의 `comment`입니다.
+
+### 보고 검토 (품질 담당자)
+
+| API                                  | 하는 일          | 요청                                             | 응답                        |
+|--------------------------------------|------------------|--------------------------------------------------|-----------------------------|
+| `POST /api/v1/responses/{id}/review` | 승인 또는 반려   | `{version, decision: APPROVE \| REJECT, comment?}` | 200 `{response, incident}`  |
+
+- 승인: 조치 기록 `APPROVED`, 대응 건 `REVIEWED`. 반려: 둘 다 `REJECTED`, 생산 담당자가 같은 기록을 고쳐 다시 제출합니다.
+- 반려는 `comment`(사유)가 필수입니다. 없으면 400 `fieldErrors: comment`. 승인은 의견 없이도 됩니다.
+- `SUBMITTED`인 기록만 검토할 수 있고(아니면 409 `STATE_CONFLICT`), `version`이 다르면 409 `VERSION_CONFLICT`입니다. 생산 담당자는 403입니다.
+- 검토 결과는 제출 사본에 남아 상세의 `reviews`로 볼 수 있습니다. 보고 승인은 설비 재가동이나 제품 사용 승인과 별개입니다.
 
 ### 환경변수
 
