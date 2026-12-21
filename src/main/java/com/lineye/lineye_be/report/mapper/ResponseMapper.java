@@ -15,6 +15,8 @@ public interface ResponseMapper {
 
     int update(ResponseRecord record);
 
+    int softDelete(@Param("id") Long id, @Param("version") int version);
+
     Optional<ResponseRecord> findById(Long id);
 
     List<ResponseRecord> search(@Param("cond") ResponseSearchCondition cond,

@@ -24,6 +24,18 @@
         AND deleted_at IS NULL
     </update>
 
+    <!-- 행은 지우지 않고 삭제 시각만 남긴다. 작성 중(DRAFT)이 아니거나 version이 다르면 0행 -->
+    <update id="softDelete">
+        UPDATE response_record
+        SET deleted_at = CURRENT_TIMESTAMP(6),
+        updated_at = CURRENT_TIMESTAMP(6),
+        version = version + 1
+        WHERE id = #{id}
+        AND version = #{version}
+        AND status = 'DRAFT'
+        AND deleted_at IS NULL
+    </update>
+
     <!-- 상세와 목록이 같은 칸·같은 JOIN을 쓴다 -->
     <sql id="selectRecord">
         SELECT r.id, r.incident_id, i.machine_id, r.author_id, m.name AS author_name, r.analysis_id,

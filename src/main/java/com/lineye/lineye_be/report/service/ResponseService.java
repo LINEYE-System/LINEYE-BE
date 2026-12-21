@@ -85,6 +85,20 @@ public class ResponseService {
         return ResponseRecordResponse.from(findResponse(id));
     }
 
+    @Transactional
+    public void delete(Long id, Long memberId, int version) {
+        ResponseRecord record = findResponse(id);
+        if (!memberId.equals(record.getAuthorId())) {
+            throw new BusinessException(ErrorCode.FORBIDDEN, "본인이 작성한 조치 기록만 삭제할 수 있습니다.");
+        }
+        if (record.getStatus() != ResponseStatus.DRAFT) {
+            throw new BusinessException(ErrorCode.STATE_CONFLICT, "제출하지 않은 초안만 삭제할 수 있습니다.");
+        }
+        if (record.getVersion() != version || responseMapper.softDelete(id, version) == 0) {
+            throw new BusinessException(ErrorCode.VERSION_CONFLICT);
+        }
+    }
+
 
     @Transactional(readOnly = true)
     public ResponseRecordResponse getDetail(Long id) {

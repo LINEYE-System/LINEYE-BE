@@ -49,4 +49,12 @@ public class ResponseController {
                                          @AuthenticationPrincipal Jwt jwt) {
         return responseService.create(Long.valueOf(jwt.getSubject()), request);
     }
+
+    // 생산 담당자 본인의 작성 중(DRAFT) 기록만. 행은 남기고 삭제 표시만 한다
+    @DeleteMapping("/{id}")
+    @PreAuthorize("hasRole('PRODUCTION')")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void delete(@PathVariable Long id, @RequestParam int version, @AuthenticationPrincipal Jwt jwt) {
+        responseService.delete(id, Long.valueOf(jwt.getSubject()), version);
+    }
 }
