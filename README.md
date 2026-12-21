@@ -63,6 +63,8 @@ docker compose ps             # STATUS가 healthy인지 확인
 - 제품 품질 확인용 데이터: 제품 P-SEED-001~011. 보류(HOLD) 001·002·005, 준비(READY) 003·006, 대기(WAITING) 010(왼쪽만 체결, 대응 건 3의
   영향 후보), 검사 결과가 있는 보류 007(PASS, 승인 가능)·008(FAIL, 폐기 가능)·009(INCONCLUSIVE, 승인·폐기 불가), 끝난 제품 004(SCRAPPED)·011(APPROVED).
   시드는 파일 내용이 바뀔 때만 다시 실행되므로, 시험한 뒤 처음 상태로 되돌리려면 아래 "DB 초기화"를 하고 서버를 다시 켭니다.
+- AI 분석 확인용 데이터: 체결 단계 측정값, SPC 기준(`S04_STANDARD` 좌·우 × 3지표)·평가, AI 분석 기록 1(대응 건 3, 성공) / 2(대응 건 4, 실패
+  `AI_TIMEOUT`) / 3(대응 건 없이 M01, 성공). 기준·평가는 화면 확인용 가상 값입니다.
 
 ### DB 초기화
 
@@ -114,23 +116,25 @@ docker compose up -d
 - 목록 기간은 최근 경보 시각(`lastAt`) 기준 `[from, to)`이고 최근 순입니다. `type`은 `NOK`·`SPC`·`NOT_EVALUATED`, `status`는 `NEW`·
   `IN_PROGRESS`·`SUBMITTED`·`REVIEWED`·`REJECTED`·`CLOSED`입니다.
 - 버튼은 `allowedActions`로 표시합니다: `CLAIM`(접수), `WRITE_RESPONSE`(조치 기록 작성), `REVIEW_RESPONSE`(보고 검토, 품질 담당자),
-  `LINK_PRODUCTS`(영향 제품 연결·보류, 품질 담당자). 서버는 요청 때 다시 검사합니다.
+  `LINK_PRODUCTS`(영향 제품 연결·보류, 품질 담당자), `ANALYZE`(AI 분석 요청, 생산 담당자, 종료 전). 서버는 요청 때 다시 검사합니다.
+- `analyses`는 이 대응 건의 AI 분석 목록(요청 순)이고, 모양은 AI 분석 목록 항목과 같습니다.
 - 접수는 상세에서 받은 `incident.version`을 보냅니다. 409 `STATE_CONFLICT`(이미 접수됨) 또는 `VERSION_CONFLICT`(화면이 오래됨)를 받으면 상세를 다시 불러옵니다.
   품질 담당자는 403입니다.
 - `related-runs`는 `from`을 비우면 최초 경보 시각, `to`를 비우면 종료 시각(끝나지 않았으면 지금)을 씁니다. 같은 설비의 정규 생산 작업만, 시간 순입니다. 후보일 뿐 불량 확정이 아닙니다.
 
 ### 조치 기록 (로그인 필요)
 
-| API                                  | 하는 일                | 요청                                                                    | 응답                       |
-|--------------------------------------|------------------------|-------------------------------------------------------------------------|----------------------------|
-| `GET /api/v1/responses`              | 목록                   | Query `alertId, machineId, authorId, status, q, from, to, page, size`   | 200 `{items, total}`       |
-| `GET /api/v1/responses/{id}`         | 상세                   | 없음                                                                    | 200 조치 기록 + `reviews`  |
-| `POST /api/v1/responses`             | 작성 (대응 건 담당자)  | `{alertId, title, inspectionNote, cause?, actionNote, analysisId?}`     | 201 조치 기록 (DRAFT, v0)  |
-| `PATCH /api/v1/responses/{id}`       | 수정 (작성자)          | `{version, title, inspectionNote, cause?, actionNote, analysisId?}`     | 200 조치 기록              |
-| `DELETE /api/v1/responses/{id}`      | 삭제 (작성자)          | Query `version`                                                         | 204                        |
-| `POST /api/v1/responses/{id}/submit` | 제출 (작성자)          | `{version}`                                                             | 200 조치 기록 (SUBMITTED)  |
+| API                                  | 하는 일               | 요청                                                                  | 응답                      |
+|--------------------------------------|-----------------------|-----------------------------------------------------------------------|---------------------------|
+| `GET /api/v1/responses`              | 목록                  | Query `alertId, machineId, authorId, status, q, from, to, page, size` | 200 `{items, total}`      |
+| `GET /api/v1/responses/{id}`         | 상세                  | 없음                                                                  | 200 조치 기록 + `reviews` |
+| `POST /api/v1/responses`             | 작성 (대응 건 담당자) | `{alertId, title, inspectionNote, cause?, actionNote, analysisId?}`   | 201 조치 기록 (DRAFT, v0) |
+| `PATCH /api/v1/responses/{id}`       | 수정 (작성자)         | `{version, title, inspectionNote, cause?, actionNote, analysisId?}`   | 200 조치 기록             |
+| `DELETE /api/v1/responses/{id}`      | 삭제 (작성자)         | Query `version`                                                       | 204                       |
+| `POST /api/v1/responses/{id}/submit` | 제출 (작성자)         | `{version}`                                                           | 200 조치 기록 (SUBMITTED) |
 
-- 조치 기록: `{id, alertId, machineId, title, inspectionNote, cause, actionNote, analysisId, authorId, authorName, status, version, createdAt, updatedAt}`.
+- 조치 기록:
+  `{id, alertId, machineId, title, inspectionNote, cause, actionNote, analysisId, authorId, authorName, status, version, createdAt, updatedAt}`.
   `alertId`는 **대응 건** id입니다. 목록 항목과 대응 건 상세(A08)의 `responses[]`는 본문(점검·원인·조치)을 뺀 모양입니다.
 - 상태: `DRAFT`(작성 중) → `SUBMITTED`(검토 대기) → `APPROVED` / `REJECTED`, 반려되면 같은 기록을 고쳐 다시 제출합니다.
 - 대응 건당 진행 중(삭제되지 않은) 기록은 1개입니다. 작성은 대응 건이 `IN_PROGRESS`이고 담당자 본인일 때만 되며, 이미 있으면 409 `STATE_CONFLICT`입니다.
@@ -139,14 +143,15 @@ docker compose up -d
 - 제출하면 제출 당시 내용이 사본(`report_submission`)으로 저장되고, 대응 건 상태가 `SUBMITTED`로 바뀝니다.
 - 수정·삭제·제출은 상세에서 받은 `version`을 보냅니다. 409 `VERSION_CONFLICT`면 상세를 다시 불러옵니다. 남의 기록이거나 품질 담당자면 403입니다.
 - 목록의 `q`는 제목 검색, 기간은 작성 시각 기준 `[from, to)`, 최신 순입니다. 수정·삭제·제출 버튼은 `status`와 `authorId`(본인인지)로 표시합니다.
-- 상세의 `reviews`는 제출·검토 이력입니다(제출 순서): `[{submittedVersion, submittedAt, decision, comment, reviewerId, reviewerName, reviewedAt}]`.
+- 상세의 `reviews`는 제출·검토 이력입니다(제출 순서):
+  `[{submittedVersion, submittedAt, decision, comment, reviewerId, reviewerName, reviewedAt}]`.
   검토 대기면 `decision`부터 `null`, 제출한 적 없으면 `[]`입니다. 반려 사유는 마지막 `REJECT` 항목의 `comment`입니다.
 
 ### 보고 검토 (품질 담당자)
 
-| API                                  | 하는 일          | 요청                                             | 응답                        |
-|--------------------------------------|------------------|--------------------------------------------------|-----------------------------|
-| `POST /api/v1/responses/{id}/review` | 승인 또는 반려   | `{version, decision: APPROVE \| REJECT, comment?}` | 200 `{response, incident}`  |
+| API                                  | 하는 일        | 요청                                               | 응답                       |
+|--------------------------------------|----------------|----------------------------------------------------|----------------------------|
+| `POST /api/v1/responses/{id}/review` | 승인 또는 반려 | `{version, decision: APPROVE \| REJECT, comment?}` | 200 `{response, incident}` |
 
 - 승인: 조치 기록 `APPROVED`, 대응 건 `REVIEWED`. 반려: 둘 다 `REJECTED`, 생산 담당자가 같은 기록을 고쳐 다시 제출합니다.
 - 반려는 `comment`(사유)가 필수입니다. 없으면 400 `fieldErrors: comment`. 승인은 의견 없이도 됩니다.
@@ -155,15 +160,15 @@ docker compose up -d
 
 ### 제품 품질 (로그인 필요)
 
-| API                                         | 하는 일                     | 요청                                                         | 응답                                                          |
-|---------------------------------------------|-----------------------------|--------------------------------------------------------------|---------------------------------------------------------------|
-| `GET /api/v1/products`                      | 제품 목록                   | Query `from, to, machineId, productId, status, page, size`   | 200 `{items, total}`                                          |
-| `GET /api/v1/products/{id}`                 | 제품 상세                   | 없음                                                         | 200 `{product, runs, alerts, inspections, qualityEvents}`     |
-| `POST /api/v1/products/{id}/hold`           | 보류 (품질 담당자)          | `{version, reason}`                                          | 200 제품                                                      |
-| `POST /api/v1/products/{id}/inspections`    | 모의 외부 검사 기록 (품질)  | `{version, result: PASS \| FAIL \| INCONCLUSIVE, note}`      | 201 `{inspection, product}`                                   |
-| `POST /api/v1/products/{id}/disposition`    | 사용 승인·폐기 (품질)       | `{version, decision: APPROVE \| SCRAP, reason}`              | 200 제품                                                      |
-| `GET /api/v1/alerts/{id}/related-products`  | 영향 제품 후보              | Query `from, to, page, size`                                 | 200 `{items, page, size, total}`                              |
-| `POST /api/v1/alerts/{id}/related-products` | 영향 제품 연결·보류 (품질)  | `{version, productIds, reason}`                              | 200 `{incident, heldProductIds}`                              |
+| API                                         | 하는 일                    | 요청                                                       | 응답                                                      |
+|---------------------------------------------|----------------------------|------------------------------------------------------------|-----------------------------------------------------------|
+| `GET /api/v1/products`                      | 제품 목록                  | Query `from, to, machineId, productId, status, page, size` | 200 `{items, total}`                                      |
+| `GET /api/v1/products/{id}`                 | 제품 상세                  | 없음                                                       | 200 `{product, runs, alerts, inspections, qualityEvents}` |
+| `POST /api/v1/products/{id}/hold`           | 보류 (품질 담당자)         | `{version, reason}`                                        | 200 제품                                                  |
+| `POST /api/v1/products/{id}/inspections`    | 모의 외부 검사 기록 (품질) | `{version, result: PASS \| FAIL \| INCONCLUSIVE, note}`    | 201 `{inspection, product}`                               |
+| `POST /api/v1/products/{id}/disposition`    | 사용 승인·폐기 (품질)      | `{version, decision: APPROVE \| SCRAP, reason}`            | 200 제품                                                  |
+| `GET /api/v1/alerts/{id}/related-products`  | 영향 제품 후보             | Query `from, to, page, size`                               | 200 `{items, page, size, total}`                          |
+| `POST /api/v1/alerts/{id}/related-products` | 영향 제품 연결·보류 (품질) | `{version, productIds, reason}`                            | 200 `{incident, heldProductIds}`                          |
 
 - 제품: `{id, machineId, status, leftResult, rightResult, holdReason, createdAt, version}`. 제품 id는 원래 값(`P-001`)입니다.
   `leftResult`·`rightResult`는 좌우 체결 결과(OK/NOK, 아직 없으면 `null`), `holdReason`은 HOLD일 때 가장 최근 보류 사유입니다.
@@ -181,12 +186,33 @@ docker compose up -d
   이미 보류·승인·폐기된 제품은 연결만 합니다. 다른 설비·시험 가동·없는 제품이 섞이면 400(`fieldErrors: productIds`), 종료된 대응 건은 409입니다.
 - 변경 API는 상세에서 받은 `version`을 보냅니다. 409 `VERSION_CONFLICT`면 다시 불러옵니다. 생산 담당자는 403입니다.
 
-### 환경변수
+### AI 분석 (로그인 필요)
 
-| 이름                    | 설명                                                        | 로컬 기본값 |
-|-------------------------|-------------------------------------------------------------|-------------|
-| `JWT_SECRET`            | 토큰 서명 비밀키(32바이트 이상). **서버에서는 반드시 설정** | 개발용 값   |
-| `REFRESH_COOKIE_SECURE` | 리프레시 쿠키를 HTTPS에서만 전송. 서버(HTTPS)는 `true`      | `false`     |
+| API                         | 하는 일                    | 요청                                                        | 응답                 |
+|-----------------------------|----------------------------|-------------------------------------------------------------|----------------------|
+| `POST /api/v1/analyses`     | AI 분석 요청 (생산 담당자) | `{machineId, alertId?, position: L \| R, limit?, question}` | 200 분석 상세        |
+| `GET /api/v1/analyses`      | 분석 목록                  | Query `machineId, alertId, page, size`                      | 200 `{items, total}` |
+| `GET /api/v1/analyses/{id}` | 분석 상세                  | 없음                                                        | 200 분석 상세        |
+
+- 분석 상세: `{id, machineId, alertId, position, limit, question, status, summary, candidates, checks, evidence, limitations, errorCode,
+  requesterId, requesterName, createdAt, completedAt, context}`. 요청 직후 응답과 상세 조회가 같은 모양입니다.
+- 서버가 DB에서 근거를 모아 AI에게 보냅니다: 설비·위치의 최근 정규 생산 작업 `limit`건(기본 50, 1~100)의 최종 토크·회전각·체결 시간, SPC 기준과
+  이상 건수, 단계별 평균, 경보, 같은 설비의 승인된 조치 기록 3건. 실험 원본의 숨은 원인 라벨은 보내지 않습니다. 보낸 근거는 `context`로 볼 수 있습니다.
+- `summary`·`candidates`(원인 후보)·`checks`(권장 점검)·`limitations`(한계)는 AI 답이고, `evidence`(지표별 기준 평균·최근 평균·이상 건수)는
+  서버가 계산한 값입니다. AI 답은 참고용이며 원인을 확정하지 않습니다. 설비를 자동으로 제어하지 않습니다.
+- 응답까지 최대 30초 걸릴 수 있습니다. AI가 실패하면 504 `AI_TIMEOUT` 또는 502 `AI_UPSTREAM`으로 응답하고, 기록은 `FAILED`로 남습니다(목록에 보임).
+  이때는 AI 없이 조치 기록을 작성하면 됩니다.
+- `alertId`는 같은 설비의 대응 건만 됩니다(아니면 400 `fieldErrors: alertId`). 종료된 대응 건은 409, 품질 담당자는 403입니다.
+- 목록은 최신 요청 순이고 `summary`까지만 줍니다. 원인 후보·근거는 상세에서 봅니다.
+- 로컬에서 쓰려면 `.env`의 `GMS_KEY`에 **본인이 발급받은 키**를 넣습니다. `local` 프로필은 `.env`를 읽습니다(키가 없어도 서버는 켜지고, AI 요청만 502).
+
+| 이름                    | 설명                                                        | 로컬 기본값    |
+|-------------------------|-------------------------------------------------------------|----------------|
+| `JWT_SECRET`            | 토큰 서명 비밀키(32바이트 이상). **서버에서는 반드시 설정** | 개발용 값      |
+| `REFRESH_COOKIE_SECURE` | 리프레시 쿠키를 HTTPS에서만 전송. 서버(HTTPS)는 `true`      | `false`        |
+| `GMS_KEY`               | GMS(AI) 키. 각자 발급, **커밋 금지**                        | 없음           |
+| `GMS_BASE_URL`          | GMS 주소(OpenAI 호환, `/v1`까지)                            | SSAFY GMS      |
+| `GMS_MODEL`             | AI 모델                                                     | `gpt-4.1-mini` |
 
 ## 패키지 구조
 

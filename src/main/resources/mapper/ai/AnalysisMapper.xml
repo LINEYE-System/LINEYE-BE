@@ -1,0 +1,79 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.lineye.lineye_be.ai.mapper.AnalysisMapper">
+
+    <!-- 상세와 목록이 같은 칸을 쓴다. summary는 response JSON에서 꺼낸다(실패면 NULL) -->
+    <sql id="selectAnalysis">
+        SELECT a.id, a.machine_id, a.incident_id, a.requester_id, m.name AS requester_name, a.position,
+        a.sample_limit, a.question, a.context_snapshot, a.status, a.response,
+        a.response ->> '$.summary' AS summary,
+        a.error_code, a.created_at, a.completed_at
+        FROM ai_analysis a
+        JOIN member m ON m.id = a.requester_id
+    </sql>
+
+    <select id="findById" resultType="com.lineye.lineye_be.ai.dto.Analysis">
+        <include refid="selectAnalysis"/>
+        WHERE a.id = #{id}
+    </select>
+
+    <sql id="searchWhere">
+        <where>
+            <if test="cond.machineId != null and cond.machineId != ''">
+                AND a.machine_id = #{cond.machineId}
+            </if>
+            <if test="cond.alertId != null">
+                AND a.incident_id = #{cond.alertId}
+            </if>
+        </where>
+    </sql>
+
+    <!-- 최신 요청이 먼저 -->
+    <select id="search" resultType="com.lineye.lineye_be.ai.dto.Analysis">
+        <include refid="selectAnalysis"/>
+        <include refid="searchWhere"/>
+        ORDER BY a.created_at DESC, a.id DESC
+        LIMIT #{limit} OFFSET #{offset}
+    </select>
+
+    <select id="count" resultType="long">
+        SELECT COUNT(*)
+        FROM ai_analysis a
+        <include refid="searchWhere"/>
+    </select>
+
+    <!-- 대응 건의 분석: A08의 다른 목록처럼 오래된 것부터 -->
+    <select id="findByIncidentId" resultType="com.lineye.lineye_be.ai.dto.Analysis">
+        <include refid="selectAnalysis"/>
+        WHERE a.incident_id = #{incidentId}
+        ORDER BY a.created_at, a.id
+    </select>
+
+    <select id="existsMachine" resultType="boolean">
+        SELECT EXISTS(SELECT 1 FROM machine WHERE id = #{machineId})
+    </select>
+
+    <select id="findIncidentState" resultType="com.lineye.lineye_be.ai.dto.IncidentState">
+        SELECT machine_id, status
+        FROM incident
+        WHERE id = #{incidentId}
+    </select>
+
+    <!-- 요청 중(PENDING)으로 먼저 저장. id는 DB가 만든 값을 analysis.id에 채운다 -->
+    <insert id="insert" useGeneratedKeys="true" keyProperty="id">
+        INSERT INTO ai_analysis (machine_id, incident_id, requester_id, position, sample_limit, question,
+        context_snapshot, status)
+        VALUES (#{machineId}, #{incidentId}, #{requesterId}, #{position}, #{sampleLimit}, #{question},
+        #{contextSnapshot}, #{status})
+    </insert>
+
+    <update id="complete">
+        UPDATE ai_analysis
+        SET status = #{status},
+        response = #{response},
+        error_code = #{errorCode},
+        completed_at = CURRENT_TIMESTAMP(6)
+        WHERE id = #{id}
+        AND status = 'PENDING'
+    </update>
+</mapper>

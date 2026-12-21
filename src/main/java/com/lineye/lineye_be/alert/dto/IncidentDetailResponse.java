@@ -1,5 +1,6 @@
 package com.lineye.lineye_be.alert.dto;
 
+import com.lineye.lineye_be.ai.dto.AnalysisListItem;
 import com.lineye.lineye_be.report.dto.ResponseListItem;
 
 import java.time.OffsetDateTime;
@@ -11,8 +12,8 @@ public record IncidentDetailResponse(IncidentInfo incident,
                                      List<AlertItem> alerts,
                                      List<RunItem> runs,
                                      long relatedProductCount,
-                                     List<ResponseListItem> responses,// 삭제되지 않은 조치 기록 (A17 목록과 같은 모양)                                     List<Object> analyses,  // AI 분석: B4에서 채움
-                                     List<Object> analyses,  // AI 분석: B4에서 채움
+                                     List<ResponseListItem> responses,  // 삭제되지 않은 조치 기록 (A17 목록과 같은 모양)
+                                     List<AnalysisListItem> analyses,   // 이 대응 건의 AI 분석 (A23 목록과 같은 모양)
                                      List<IncidentAction> allowedActions) {
 
     public record IncidentInfo(String id, String machineId, IncidentStatus status,

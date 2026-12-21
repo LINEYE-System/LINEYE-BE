@@ -1,5 +1,7 @@
 package com.lineye.lineye_be.alert.service;
 
+import com.lineye.lineye_be.ai.dto.AnalysisListItem;
+import com.lineye.lineye_be.ai.mapper.AnalysisMapper;
 import com.lineye.lineye_be.alert.dto.*;
 import com.lineye.lineye_be.alert.mapper.IncidentMapper;
 import com.lineye.lineye_be.global.error.BusinessException;
@@ -24,6 +26,7 @@ public class IncidentService {
 
     private final IncidentMapper incidentMapper;
     private final ResponseMapper responseMapper;
+    private final AnalysisMapper analysisMapper;
 
     @Transactional(readOnly = true)
     public PageResponse<IncidentListItem> search(IncidentSearchCondition cond, PageQuery page) {
@@ -49,8 +52,12 @@ public class IncidentService {
                 .map(ResponseListItem::from)
                 .toList();
 
+        List<AnalysisListItem> analyses = analysisMapper.findByIncidentId(id).stream()
+                .map(AnalysisListItem::from)
+                .toList();
+
         return new IncidentDetailResponse(IncidentDetailResponse.IncidentInfo.from(incident), alerts, runs,
-                incidentMapper.countProducts(id), responses, List.of(),
+                incidentMapper.countProducts(id), responses, analyses,
                 allowedActions(incident, memberId, role));
     }
 
@@ -106,6 +113,9 @@ public class IncidentService {
                 && memberId.equals(incident.getAssigneeId())
                 && incidentMapper.countActiveResponses(incident.getId()) == 0) {
             actions.add(IncidentAction.WRITE_RESPONSE);
+        }
+        if (incident.getStatus() != IncidentStatus.CLOSED) {
+            actions.add(IncidentAction.ANALYZE);
         }
         return actions;
     }

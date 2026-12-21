@@ -111,7 +111,8 @@ class AlertDetailTest {
                 .andExpect(jsonPath("$.responses[0].title").value("토크 점검"))
                 .andExpect(jsonPath("$.responses[0].alertId").value(String.valueOf(id)))
                 .andExpect(jsonPath("$.responses[0].status").value("DRAFT"))
-                .andExpect(jsonPath("$.allowedActions", empty()));
+                .andExpect(jsonPath("$.allowedActions.length()").value(1))
+                .andExpect(jsonPath("$.allowedActions[0]").value("ANALYZE"));
     }
 
     @Test
@@ -124,7 +125,32 @@ class AlertDetailTest {
                 .andExpect(jsonPath("$.allowedActions[0]").value("REVIEW_RESPONSE"))
                 .andExpect(jsonPath("$.allowedActions[1]").value("LINK_PRODUCTS"));
 
+        // 생산 담당자는 제출 뒤에도 AI 분석만 할 수 있다
         mockMvc.perform(get("/api/v1/alerts/{id}", id).header(HttpHeaders.AUTHORIZATION, "Bearer " + producerToken))
+                .andExpect(jsonPath("$.allowedActions.length()").value(1))
+                .andExpect(jsonPath("$.allowedActions[0]").value("ANALYZE"));
+    }
+
+    @Test
+    void AI_분석은_요청_순서대로_보이고_종료된_대응_건에는_분석_행동이_없다() throws Exception {
+        Long id = insertIncident("M05", "IN_PROGRESS", producer.getId());
+        Long closedId = insertIncident("M05", "CLOSED", producer.getId());
+        // 늦게 요청한 것을 먼저 넣어도 요청 시각 순서로 나온다
+        insertAnalysis(id, "FAILED", null, "2026-12-18 11:00:00+09:00");
+        insertAnalysis(id, "SUCCESS", "{\"summary\":\"토크가 높습니다\"}", "2026-12-18 10:00:00+09:00");
+
+        mockMvc.perform(get("/api/v1/alerts/{id}", id).header(HttpHeaders.AUTHORIZATION, "Bearer " + producerToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.analyses.length()").value(2))
+                .andExpect(jsonPath("$.analyses[0].status").value("SUCCESS"))
+                .andExpect(jsonPath("$.analyses[0].summary").value("토크가 높습니다"))
+                .andExpect(jsonPath("$.analyses[0].alertId").value(String.valueOf(id)))
+                .andExpect(jsonPath("$.analyses[1].status").value("FAILED"))
+                .andExpect(jsonPath("$.allowedActions[0]").value("WRITE_RESPONSE"))
+                .andExpect(jsonPath("$.allowedActions[1]").value("ANALYZE"));
+
+        mockMvc.perform(get("/api/v1/alerts/{id}", closedId).header(HttpHeaders.AUTHORIZATION, "Bearer " + producerToken))
+                .andExpect(jsonPath("$.analyses", empty()))
                 .andExpect(jsonPath("$.allowedActions", empty()));
     }
 
@@ -152,6 +178,14 @@ class AlertDetailTest {
                         VALUES (?, ?, ?, '2026-12-18 09:10:00+09:00', '2026-12-18 09:25:00+09:00')""",
                 machineId, status, assigneeId);
         return jdbcTemplate.queryForObject("SELECT LAST_INSERT_ID()", Long.class);
+    }
+
+    private void insertAnalysis(Long incidentId, String status, String response, String createdAt) {
+        jdbcTemplate.update("""
+                        INSERT INTO ai_analysis (machine_id, incident_id, requester_id, position, sample_limit, question,
+                                                 context_snapshot, status, response, created_at)
+                        VALUES ('M05', ?, ?, 'L', 50, '원인은?', JSON_OBJECT(), ?, ?, ?)""",
+                incidentId, producer.getId(), status, response, createdAt);
     }
 
     // 제품 → 체결 작업 → 경보 순서로 넣고 작업 id를 돌려준다 (metrics는 SQL 식 그대로 넣음)
