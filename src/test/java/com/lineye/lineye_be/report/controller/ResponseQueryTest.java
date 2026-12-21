@@ -1,8 +1,10 @@
 package com.lineye.lineye_be.report.controller;
 
+import static org.hamcrest.Matchers.empty;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
 
 import com.lineye.lineye_be.TestcontainersConfiguration;
 import com.lineye.lineye_be.member.dto.Member;
@@ -69,6 +71,38 @@ class ResponseQueryTest {
                 .andExpect(jsonPath("$.status").value("DRAFT"))
                 .andExpect(jsonPath("$.version").value(0))
                 .andExpect(jsonPath("$.createdAt").value("2026-12-18T10:00:00+09:00"));
+    }
+
+    @Test
+    void 상세에_검토_이력이_제출_순서대로_보인다() throws Exception {
+        Member reviewer = createMember("query03", Role.QUALITY);
+        // 1번째 제출(v1)은 반려됨, 2번째 제출(v3)은 검토 대기
+        jdbcTemplate.update("""
+                INSERT INTO report_submission (response_id, submitted_by, submitted_version, snapshot, submitted_at,
+                                               reviewed_by, decision, comment, reviewed_at)
+                VALUES (?, ?, 1, JSON_OBJECT(), '2026-12-19 10:30:00+09:00',
+                        ?, 'REJECT', '원인 근거를 보완해 주세요.', '2026-12-19 11:00:00+09:00'),
+                       (?, ?, 3, JSON_OBJECT(), '2026-12-19 13:00:00+09:00', NULL, NULL, NULL, NULL)""",
+                submittedId, author.getId(), reviewer.getId(), submittedId, author.getId());
+
+        mockMvc.perform(get("/api/v1/responses/{id}", submittedId)
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + qualityToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").value(String.valueOf(submittedId)))
+                .andExpect(jsonPath("$.status").value("SUBMITTED"))
+                .andExpect(jsonPath("$.reviews.length()").value(2))
+                .andExpect(jsonPath("$.reviews[0].submittedVersion").value(1))
+                .andExpect(jsonPath("$.reviews[0].decision").value("REJECT"))
+                .andExpect(jsonPath("$.reviews[0].comment").value("원인 근거를 보완해 주세요."))
+                .andExpect(jsonPath("$.reviews[0].reviewerId").value(String.valueOf(reviewer.getId())))
+                .andExpect(jsonPath("$.reviews[0].reviewedAt").value("2026-12-19T11:00:00+09:00"))
+                .andExpect(jsonPath("$.reviews[1].submittedVersion").value(3))
+                .andExpect(jsonPath("$.reviews[1].decision").doesNotExist());
+
+        // 제출한 적 없는 초안은 빈 배열
+        mockMvc.perform(get("/api/v1/responses/{id}", draftId)
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + qualityToken))
+                .andExpect(jsonPath("$.reviews", empty()));
     }
 
     @Test

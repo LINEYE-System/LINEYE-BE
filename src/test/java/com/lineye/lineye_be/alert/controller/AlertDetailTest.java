@@ -113,6 +113,19 @@ class AlertDetailTest {
     }
 
     @Test
+    void 제출된_대응_건이면_품질_담당자에게_검토_행동이_보인다() throws Exception {
+        Long id = insertIncident("M04", "SUBMITTED", producer.getId());
+
+        mockMvc.perform(get("/api/v1/alerts/{id}", id).header(HttpHeaders.AUTHORIZATION, "Bearer " + qualityToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.allowedActions.length()").value(1))
+                .andExpect(jsonPath("$.allowedActions[0]").value("REVIEW_RESPONSE"));
+
+        mockMvc.perform(get("/api/v1/alerts/{id}", id).header(HttpHeaders.AUTHORIZATION, "Bearer " + producerToken))
+                .andExpect(jsonPath("$.allowedActions", empty()));
+    }
+
+    @Test
     void 없는_대응_건이면_404로_응답한다() throws Exception {
         mockMvc.perform(get("/api/v1/alerts/{id}", 999999).header(HttpHeaders.AUTHORIZATION, "Bearer " + producerToken))
                 .andExpect(status().isNotFound())
