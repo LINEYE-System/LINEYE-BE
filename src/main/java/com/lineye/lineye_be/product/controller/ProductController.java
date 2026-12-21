@@ -2,14 +2,12 @@ package com.lineye.lineye_be.product.controller;
 
 import com.lineye.lineye_be.global.response.ListResponse;
 import com.lineye.lineye_be.global.response.PageQuery;
+import com.lineye.lineye_be.product.dto.ProductDetailResponse;
 import com.lineye.lineye_be.product.dto.ProductResponse;
 import com.lineye.lineye_be.product.dto.ProductSearchCondition;
 import com.lineye.lineye_be.product.service.ProductService;
 import lombok.RequiredArgsConstructor;
-import org.springframework.web.bind.annotation.GetMapping;
-import org.springframework.web.bind.annotation.ModelAttribute;
-import org.springframework.web.bind.annotation.RequestMapping;
-import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.bind.annotation.*;
 
 @RestController
 @RequestMapping("/api/v1/products")
@@ -23,5 +21,11 @@ public class ProductController {
     public ListResponse<ProductResponse> search(@ModelAttribute ProductSearchCondition cond,
                                                 @ModelAttribute PageQuery page) {
         return productService.search(cond, page);
+    }
+
+    // 생산·품질 공통 조회. 좌우 작업, 경보, 검사, 품질 이벤트를 함께
+    @GetMapping("/{id}")
+    public ProductDetailResponse getDetail(@PathVariable String id) {
+        return productService.getDetail(id);
     }
 }

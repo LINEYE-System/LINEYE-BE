@@ -40,4 +40,49 @@
         FROM product p
         <include refid="searchWhere"/>
     </select>
+
+
+    <!-- 상세는 시험 가동 제품도 볼 수 있다 -->
+    <select id="findById" resultType="com.lineye.lineye_be.product.dto.Product">
+        <include refid="selectProduct"/>
+        WHERE p.id = #{id}
+    </select>
+
+    <select id="findRuns" resultType="com.lineye.lineye_be.product.dto.ProductRun">
+        SELECT r.event_id AS run_id, r.position, r.ended_at, r.result, r.spc_status,
+        r.final_torque_nm, r.final_angle_deg, r.total_time_sec
+        FROM tightening_run r
+        WHERE r.product_id = #{productId}
+        ORDER BY r.ended_at, r.event_id
+    </select>
+
+    <!-- 이 제품의 작업에서 난 경보. metrics(JSON 배열)는 A08과 같은 방식으로 이어 붙인다 -->
+    <select id="findAlerts" resultType="com.lineye.lineye_be.product.dto.ProductAlert">
+        SELECT a.id, a.incident_id, a.run_id, a.type,
+        (SELECT GROUP_CONCAT(j.metric ORDER BY j.ord)
+        FROM JSON_TABLE(a.metrics, '$[*]' COLUMNS (ord FOR ORDINALITY, metric varchar(20) PATH '$')) j) AS metrics,
+        a.occurred_at
+        FROM alert a
+        JOIN tightening_run r ON r.event_id = a.run_id
+        WHERE r.product_id = #{productId}
+        ORDER BY a.occurred_at, a.id
+    </select>
+
+    <select id="findInspections" resultType="com.lineye.lineye_be.product.dto.Inspection">
+        SELECT i.id, i.result, i.note, i.inspector_id, m.name AS inspector_name, i.inspected_at
+        FROM inspection i
+        JOIN member m ON m.id = i.inspector_id
+        WHERE i.product_id = #{productId}
+        ORDER BY i.inspected_at, i.id
+    </select>
+
+    <!-- 자동 처리 이벤트는 actor가 없어서 LEFT JOIN -->
+    <select id="findQualityEvents" resultType="com.lineye.lineye_be.product.dto.QualityEvent">
+        SELECT e.id, e.event_type, e.from_status, e.to_status, e.reason,
+        e.actor_id, m.name AS actor_name, e.incident_id, e.inspection_id, e.occurred_at
+        FROM quality_event e
+        LEFT JOIN member m ON m.id = e.actor_id
+        WHERE e.product_id = #{productId}
+        ORDER BY e.occurred_at, e.id
+    </select>
 </mapper>
