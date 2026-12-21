@@ -68,10 +68,14 @@
         ORDER BY a.occurred_at, a.id
     </select>
 
-    <select id="findInspections" resultType="com.lineye.lineye_be.product.dto.Inspection">
+    <sql id="selectInspection">
         SELECT i.id, i.result, i.note, i.inspector_id, m.name AS inspector_name, i.inspected_at
         FROM inspection i
         JOIN member m ON m.id = i.inspector_id
+    </sql>
+
+    <select id="findInspections" resultType="com.lineye.lineye_be.product.dto.Inspection">
+        <include refid="selectInspection"/>
         WHERE i.product_id = #{productId}
         ORDER BY i.inspected_at, i.id
     </select>
@@ -104,4 +108,25 @@
         VALUES (#{productId}, #{actorId}, #{incidentId}, #{inspectionId}, #{type},
         #{fromStatus}, #{toStatus}, #{reason})
     </insert>
+
+
+    <!-- A15 검사 기록: 상태는 HOLD 그대로, version만 올린다. 보류가 아니거나 version이 다르면 0행 -->
+    <update id="inspect">
+        UPDATE product
+        SET version = version + 1
+        WHERE id = #{id}
+        AND version = #{version}
+        AND status = 'HOLD'
+    </update>
+
+    <!-- 검사 시각은 DB 기본값 -->
+    <insert id="insertInspection" useGeneratedKeys="true" keyColumn="id" keyProperty="id">
+        INSERT INTO inspection (product_id, inspector_id, result, note)
+        VALUES (#{productId}, #{inspectorId}, #{result}, #{note})
+    </insert>
+
+    <select id="findInspection" resultType="com.lineye.lineye_be.product.dto.Inspection">
+        <include refid="selectInspection"/>
+        WHERE i.id = #{id}
+    </select>
 </mapper>

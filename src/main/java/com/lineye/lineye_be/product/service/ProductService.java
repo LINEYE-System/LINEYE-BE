@@ -51,6 +51,39 @@ public class ProductService {
         return ProductResponse.from(findProduct(id));
     }
 
+    // 모의 외부 검사 기록: 보류 제품만. PASS는 좌우 체결이 모두 있어야 한다. 상태는 HOLD 그대로
+    @Transactional
+    public InspectionResultResponse inspect(String id, Long inspectorId, InspectionRequest request) {
+        Product product = findProduct(id);
+        if (product.getStatus() != ProductStatus.HOLD) {
+            throw new BusinessException(ErrorCode.STATE_CONFLICT, "보류된 제품만 검사 결과를 기록할 수 있습니다.");
+        }
+        if (request.result() == InspectionResult.PASS && !bothSidesDone(product)) {
+            throw new BusinessException(ErrorCode.STATE_CONFLICT, "좌우 체결이 모두 끝나야 PASS를 기록할 수 있습니다.");
+        }
+        if (product.getVersion() != request.version() || productMapper.inspect(id, request.version()) == 0) {
+            throw new BusinessException(ErrorCode.VERSION_CONFLICT);
+        }
+
+        Inspection inspection = new Inspection();
+        inspection.setProductId(id);
+        inspection.setInspectorId(inspectorId);
+        inspection.setResult(request.result().name());
+        inspection.setNote(request.note());
+        productMapper.insertInspection(inspection);
+        productMapper.insertEvent(id, inspectorId, null, inspection.getId(), QualityEventType.INSPECT,
+                ProductStatus.HOLD, ProductStatus.HOLD, request.note());
+
+        return new InspectionResultResponse(
+                ProductDetailResponse.InspectionItem.from(productMapper.findInspection(inspection.getId())),
+                ProductResponse.from(findProduct(id)));
+    }
+
+    // 좌우 체결 작업이 모두 들어왔는지 (결과 OK/NOK와 상관없이)
+    private boolean bothSidesDone(Product product) {
+        return product.getLeftResult() != null && product.getRightResult() != null;
+    }
+
     // 끝난 상태(사용 승인·폐기)는 더 바꿀 수 없다
     private boolean isClosed(ProductStatus status) {
         return status == ProductStatus.APPROVED || status == ProductStatus.SCRAPPED;

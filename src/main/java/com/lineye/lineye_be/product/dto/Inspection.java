@@ -10,6 +10,7 @@ import java.time.OffsetDateTime;
 @Setter
 public class Inspection {
     private Long id;
+    private String productId;
     private String result;
     private String note;
     private Long inspectorId;

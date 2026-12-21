@@ -2,13 +2,11 @@ package com.lineye.lineye_be.product.controller;
 
 import com.lineye.lineye_be.global.response.ListResponse;
 import com.lineye.lineye_be.global.response.PageQuery;
-import com.lineye.lineye_be.product.dto.HoldRequest;
-import com.lineye.lineye_be.product.dto.ProductDetailResponse;
-import com.lineye.lineye_be.product.dto.ProductResponse;
-import com.lineye.lineye_be.product.dto.ProductSearchCondition;
+import com.lineye.lineye_be.product.dto.*;
 import com.lineye.lineye_be.product.service.ProductService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import org.springframework.http.HttpStatus;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
@@ -41,5 +39,15 @@ public class ProductController {
     public ProductResponse hold(@PathVariable String id, @Valid @RequestBody HoldRequest request,
                                 @AuthenticationPrincipal Jwt jwt) {
         return productService.hold(id, Long.valueOf(jwt.getSubject()), request);
+    }
+
+
+    // 품질 담당자만. 보류 제품의 모의 외부 검사 결과(PASS/FAIL/INCONCLUSIVE)와 근거를 기록
+    @PostMapping("/{id}/inspections")
+    @PreAuthorize("hasRole('QUALITY')")
+    @ResponseStatus(HttpStatus.CREATED)
+    public InspectionResultResponse inspect(@PathVariable String id, @Valid @RequestBody InspectionRequest request,
+                                            @AuthenticationPrincipal Jwt jwt) {
+        return productService.inspect(id, Long.valueOf(jwt.getSubject()), request);
     }
 }
