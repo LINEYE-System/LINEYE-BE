@@ -105,6 +105,16 @@
         AND r.deleted_at IS NULL
     </select>
 
+    <!-- A19 검토 이력: 제출 순서대로. 검토 전이면 검토자가 없어서 LEFT JOIN -->
+    <select id="findSubmissions" resultType="com.lineye.lineye_be.report.dto.Submission">
+        SELECT s.id, s.submitted_version, s.submitted_at, s.decision, s.comment,
+        s.reviewed_by, m.name AS reviewer_name, s.reviewed_at
+        FROM report_submission s
+        LEFT JOIN member m ON m.id = s.reviewed_by
+        WHERE s.response_id = #{responseId}
+        ORDER BY s.submitted_at, s.id
+    </select>
+
     <!-- A08 대응 건 상세의 responses[]: 삭제되지 않은 기록, 시간 순 -->
     <select id="findByIncidentId" resultType="com.lineye.lineye_be.report.dto.ResponseRecord">
         <include refid="selectRecord"/>

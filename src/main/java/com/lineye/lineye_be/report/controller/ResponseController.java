@@ -35,9 +35,9 @@ public class ResponseController {
         return responseService.update(id, Long.valueOf(jwt.getSubject()), request);
     }
 
-    // 생산, 품질 공통 조회. 삭제된 기록이면 404
+    // 생산, 품질 공통 조회. 삭제된 기록이면 404. 검토 이력(reviews)도 함께
     @GetMapping("/{id}")
-    public ResponseRecordResponse getDetail(@PathVariable Long id) {
+    public ResponseDetailResponse  getDetail(@PathVariable Long id) {
         return responseService.getDetail(id);
     }
 

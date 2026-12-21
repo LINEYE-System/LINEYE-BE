@@ -1,9 +1,6 @@
 package com.lineye.lineye_be.report.mapper;
 
-import com.lineye.lineye_be.report.dto.ResponseRecord;
-import com.lineye.lineye_be.report.dto.ResponseStatus;
-import com.lineye.lineye_be.report.dto.ReviewDecision;
-import com.lineye.lineye_be.report.dto.ResponseSearchCondition;
+import com.lineye.lineye_be.report.dto.*;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
 
@@ -29,6 +26,8 @@ public interface ResponseMapper {
                          @Param("decision") ReviewDecision decision, @Param("comment") String comment);
 
     Optional<ResponseRecord> findById(Long id);
+
+    List<Submission> findSubmissions(Long responseId);
 
     List<ResponseRecord> findByIncidentId(Long incidentId);
 

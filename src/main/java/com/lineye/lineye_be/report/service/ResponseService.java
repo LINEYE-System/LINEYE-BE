@@ -149,8 +149,12 @@ public class ResponseService {
     }
 
     @Transactional(readOnly = true)
-    public ResponseRecordResponse getDetail(Long id) {
-        return ResponseRecordResponse.from(findResponse(id));
+    public ResponseDetailResponse getDetail(Long id) {
+        ResponseRecordResponse record = ResponseRecordResponse.from(findResponse(id));
+        List<ReviewHistoryItem> reviews = responseMapper.findSubmissions(id).stream()
+                .map(ReviewHistoryItem::from)
+                .toList();
+        return new ResponseDetailResponse(record, reviews);
     }
 
     @Transactional(readOnly = true)
