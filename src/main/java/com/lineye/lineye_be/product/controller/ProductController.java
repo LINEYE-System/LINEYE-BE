@@ -1,0 +1,27 @@
+package com.lineye.lineye_be.product.controller;
+
+import com.lineye.lineye_be.global.response.ListResponse;
+import com.lineye.lineye_be.global.response.PageQuery;
+import com.lineye.lineye_be.product.dto.ProductResponse;
+import com.lineye.lineye_be.product.dto.ProductSearchCondition;
+import com.lineye.lineye_be.product.service.ProductService;
+import lombok.RequiredArgsConstructor;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.ModelAttribute;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
+
+@RestController
+@RequestMapping("/api/v1/products")
+@RequiredArgsConstructor
+public class ProductController {
+
+    private final ProductService productService;
+
+    // 생산·품질 공통 조회. 시험 가동 제품은 빠진다
+    @GetMapping
+    public ListResponse<ProductResponse> search(@ModelAttribute ProductSearchCondition cond,
+                                                @ModelAttribute PageQuery page) {
+        return productService.search(cond, page);
+    }
+}

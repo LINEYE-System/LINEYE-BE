@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.lineye.lineye_be.product.mapper.ProductMapper">
+
+    <!-- 목록·상세가 같은 칸을 쓴다. 제품당 좌우 작업은 위치별 1건(UNIQUE product_id, position)
+         보류 사유는 HOLD일 때만, 가장 최근 보류 이벤트(자동·수동)의 사유 -->
+    <sql id="selectProduct">
+        SELECT p.id, p.machine_id, p.status,
+        (SELECT r.result FROM tightening_run r WHERE r.product_id = p.id AND r.position = 'L') AS left_result,
+        (SELECT r.result FROM tightening_run r WHERE r.product_id = p.id AND r.position = 'R') AS right_result,
+        CASE WHEN p.status = 'HOLD' THEN
+        (SELECT e.reason FROM quality_event e
+        WHERE e.product_id = p.id AND e.event_type IN ('AUTO_HOLD', 'MANUAL_HOLD')
+        ORDER BY e.occurred_at DESC, e.id DESC LIMIT 1)
+        END AS hold_reason,
+        p.created_at, p.version
+        FROM product p
+    </sql>
+
+    <!-- 목록과 개수에 같은 조건을 쓴다. 시험 가동(TEST) 제품은 품질 업무 대상이 아니라 뺀다 -->
+    <sql id="searchWhere">
+        WHERE p.mode = 'PRODUCTION'
+        <if test="cond.machineId != null">AND p.machine_id = #{cond.machineId}</if>
+        <if test="cond.productId != null and cond.productId != ''">AND p.id LIKE CONCAT('%', #{cond.productId}, '%')
+        </if>
+        <if test="cond.status != null">AND p.status = #{cond.status}</if>
+        <if test="cond.from != null">AND p.created_at &gt;= #{cond.from}</if>
+        <if test="cond.to != null">AND p.created_at &lt; #{cond.to}</if>
+    </sql>
+
+    <select id="search" resultType="com.lineye.lineye_be.product.dto.Product">
+        <include refid="selectProduct"/>
+        <include refid="searchWhere"/>
+        ORDER BY p.created_at DESC, p.id DESC
+        LIMIT #{limit} OFFSET #{offset}
+    </select>
+
+    <select id="count" resultType="long">
+        SELECT COUNT(*)
+        FROM product p
+        <include refid="searchWhere"/>
+    </select>
+</mapper>
