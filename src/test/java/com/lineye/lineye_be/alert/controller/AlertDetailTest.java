@@ -93,6 +93,26 @@ class AlertDetailTest {
     }
 
     @Test
+    void 조치_기록이_있으면_responses에_보이고_작성_행동은_빠진다() throws Exception {
+        Long id = insertIncident("M03", "IN_PROGRESS", producer.getId());
+        // MyBatis가 읽기 전에 넣는다 (테스트 트랜잭션 안의 1차 캐시). 삭제된 기록은 보이지 않아야 한다
+        jdbcTemplate.update("""
+                INSERT INTO response_record (incident_id, author_id, title, inspection_note, action_note, deleted_at)
+                VALUES (?, ?, '지운 초안', '점검', '조치', CURRENT_TIMESTAMP(6))""", id, producer.getId());
+        jdbcTemplate.update("""
+                INSERT INTO response_record (incident_id, author_id, title, inspection_note, action_note)
+                VALUES (?, ?, '토크 점검', '점검', '조치')""", id, producer.getId());
+
+        mockMvc.perform(get("/api/v1/alerts/{id}", id).header(HttpHeaders.AUTHORIZATION, "Bearer " + producerToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.responses.length()").value(1))
+                .andExpect(jsonPath("$.responses[0].title").value("토크 점검"))
+                .andExpect(jsonPath("$.responses[0].alertId").value(String.valueOf(id)))
+                .andExpect(jsonPath("$.responses[0].status").value("DRAFT"))
+                .andExpect(jsonPath("$.allowedActions", empty()));
+    }
+
+    @Test
     void 없는_대응_건이면_404로_응답한다() throws Exception {
         mockMvc.perform(get("/api/v1/alerts/{id}", 999999).header(HttpHeaders.AUTHORIZATION, "Bearer " + producerToken))
                 .andExpect(status().isNotFound())
