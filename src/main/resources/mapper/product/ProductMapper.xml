@@ -4,8 +4,8 @@
 
     <!-- 목록·상세가 같은 칸을 쓴다. 제품당 좌우 작업은 위치별 1건(UNIQUE product_id, position)
          보류 사유는 HOLD일 때만, 가장 최근 보류 이벤트(자동·수동)의 사유 -->
-    <sql id="selectProduct">
-        SELECT p.id, p.machine_id, p.status,
+    <sql id="productColumns">
+        p.id, p.machine_id, p.status,
         (SELECT r.result FROM tightening_run r WHERE r.product_id = p.id AND r.position = 'L') AS left_result,
         (SELECT r.result FROM tightening_run r WHERE r.product_id = p.id AND r.position = 'R') AS right_result,
         CASE WHEN p.status = 'HOLD' THEN
@@ -14,6 +14,10 @@
         ORDER BY e.occurred_at DESC, e.id DESC LIMIT 1)
         END AS hold_reason,
         p.created_at, p.version
+    </sql>
+
+    <sql id="selectProduct">
+        SELECT <include refid="productColumns"/>
         FROM product p
     </sql>
 
@@ -46,6 +50,32 @@
     <select id="findById" resultType="com.lineye.lineye_be.product.dto.Product">
         <include refid="selectProduct"/>
         WHERE p.id = #{id}
+    </select>
+
+    <!-- A41 영향 제품: 같은 설비의 정규 생산 제품 중 [from, to)에 체결 작업이 있는 것 + 이미 연결된 것(기간 밖이어도)
+     정렬은 첫 체결 시각 순 -->
+    <sql id="relatedFrom">
+        FROM product p
+        LEFT JOIN incident_product ip ON ip.product_id = p.id AND ip.incident_id = #{incidentId}
+        WHERE p.machine_id = #{machineId}
+        AND p.mode = 'PRODUCTION'
+        AND (ip.product_id IS NOT NULL
+        OR EXISTS (SELECT 1 FROM tightening_run r
+        WHERE r.product_id = p.id AND r.mode = 'PRODUCTION'
+        AND r.ended_at &gt;= #{from} AND r.ended_at &lt; #{to}))
+    </sql>
+
+    <select id="findRelated" resultType="com.lineye.lineye_be.product.dto.RelatedProduct">
+        SELECT <include refid="productColumns"/>,
+        ip.product_id IS NOT NULL AS linked, ip.reason AS link_reason
+        <include refid="relatedFrom"/>
+        ORDER BY (SELECT MIN(r.ended_at) FROM tightening_run r WHERE r.product_id = p.id), p.id
+        LIMIT #{limit} OFFSET #{offset}
+    </select>
+
+    <select id="countRelated" resultType="long">
+        SELECT COUNT(*)
+        <include refid="relatedFrom"/>
     </select>
 
     <select id="findRuns" resultType="com.lineye.lineye_be.product.dto.ProductRun">
