@@ -4,5 +4,6 @@ package com.lineye.lineye_be.alert.dto;
 public enum IncidentAction {
     CLAIM,          // A09 접수: 생산 담당자, NEW 대응 건
     WRITE_RESPONSE, // A18 조치 기록 작성: 담당자 본인, IN_PROGRESS, 진행 중 조치 기록 없음
-    REVIEW_RESPONSE // A36 보고 검토: 품질 담당자, SUBMITTED (검토할 기록은 responses[]의 SUBMITTED)
+    REVIEW_RESPONSE, // A36 보고 검토: 품질 담당자, SUBMITTED (검토할 기록은 responses[]의 SUBMITTED)
+    LINK_PRODUCTS    // A42 영향 제품 연결·보류: 품질 담당자, 종료(CLOSED) 전
 }
