@@ -1,3 +1,6 @@
 spring:
+  config:
+    # 로컬 실행 때 프로젝트 폴더의 .env(GMS_KEY 등)를 설정 값으로 읽는다. 파일이 없어도 시작된다
+    import: optional:file:.env[.properties]
   flyway:
     locations: classpath:db/migration,classpath:db/seed

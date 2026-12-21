@@ -11,6 +11,27 @@ spring:
       data-source-properties:
         connectionTimeZone: "+09:00"
         forceConnectionTimeZoneToSession: "true"
+
+  ai:
+    # 채팅 모델만 쓴다 (음성·이미지·임베딩·검열 모델은 만들지 않음. 안 끄면 키 없을 때 시작 실패)
+    model:
+      audio:
+        speech: none
+        transcription: none
+      image: none
+      embedding: none
+      moderation: none
+    openai:
+      # GMS(OpenAI 호환). 끝에 /v1까지 쓴다 (요청은 {base-url}/chat/completions)
+      base-url: ${GMS_BASE_URL:https://gms.ssafy.io/gmsapi/api.openai.com/v1}
+      # 키는 .env에만. 없으면 서버는 뜨고 AI 요청만 실패(502로 기록)
+      api-key: ${GMS_KEY:not-set}
+      timeout: 30s
+      max-retries: 0
+      chat:
+        options:
+          model: ${GMS_MODEL:gpt-4.1-mini}
+
   flyway:
     enabled: true
     locations: classpath:db/migration
