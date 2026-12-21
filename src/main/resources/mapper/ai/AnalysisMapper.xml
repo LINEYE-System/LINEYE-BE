@@ -42,6 +42,13 @@
         <include refid="searchWhere"/>
     </select>
 
+    <!-- 대응 건의 분석: A08의 다른 목록처럼 오래된 것부터 -->
+    <select id="findByIncidentId" resultType="com.lineye.lineye_be.ai.dto.Analysis">
+        <include refid="selectAnalysis"/>
+        WHERE a.incident_id = #{incidentId}
+        ORDER BY a.created_at, a.id
+    </select>
+
     <select id="existsMachine" resultType="boolean">
         SELECT EXISTS(SELECT 1 FROM machine WHERE id = #{machineId})
     </select>

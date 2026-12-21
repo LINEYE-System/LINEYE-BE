@@ -20,6 +20,9 @@ public interface AnalysisMapper {
 
     long count(@Param("cond") AnalysisSearchCondition cond);
 
+    // A08 대응 건 상세의 analyses[] (요청 순서대로)
+    List<Analysis> findByIncidentId(Long incidentId);
+
     boolean existsMachine(String machineId);
 
     Optional<IncidentState> findIncidentState(Long incidentId);
