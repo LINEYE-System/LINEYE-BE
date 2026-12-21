@@ -8,5 +8,6 @@ import java.time.OffsetDateTime;
 public record StatisticsCondition(
         @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) OffsetDateTime from,
         @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) OffsetDateTime to,
-        String machineId) {
+        String machineId,
+        StatisticsBucket bucket) {
 }

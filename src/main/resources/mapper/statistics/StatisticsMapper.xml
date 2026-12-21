@@ -69,4 +69,32 @@
             AND r.machine_id = #{machineId}
         </if>
     </select>
+
+    <!-- 끝난 시각을 구간 시작 시각으로 자른다 (DB 연결 시간대가 +09:00이라 KST 기준) -->
+    <select id="countRunsByBucket" resultType="com.lineye.lineye_be.statistics.dto.RunBucket">
+        SELECT CAST(DATE_FORMAT(r.ended_at, #{bucket.sqlFormat}) AS DATETIME) AS start,
+        COUNT(*) AS run_total,
+        SUM(r.result = 'NOK') AS run_nok,
+        SUM(r.spc_status = 'ABNORMAL') AS spc_abnormal
+        FROM tightening_run r
+        WHERE
+        <include refid="runFilter"/>
+        GROUP BY start
+        ORDER BY start
+    </select>
+
+    <select id="countAlertsByBucket" resultType="com.lineye.lineye_be.statistics.dto.AlertBucket">
+        SELECT CAST(DATE_FORMAT(a.occurred_at, #{bucket.sqlFormat}) AS DATETIME) AS start,
+        COUNT(*) AS alert_total
+        FROM alert a
+        JOIN tightening_run r ON r.event_id = a.run_id
+        WHERE r.mode = 'PRODUCTION'
+        AND a.occurred_at &gt;= #{from}
+        AND a.occurred_at &lt; #{to}
+        <if test="machineId != null and machineId != ''">
+            AND r.machine_id = #{machineId}
+        </if>
+        GROUP BY start
+        ORDER BY start
+    </select>
 </mapper>
