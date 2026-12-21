@@ -81,6 +81,15 @@
         AND version = #{version}
     </update>
 
+    <!-- A35 조치 기록 제출: 처리 중(첫 제출) 또는 반려됨(재제출)에서만 SUBMITTED로 -->
+    <update id="markSubmitted">
+        UPDATE incident
+        SET status = 'SUBMITTED',
+        version = version + 1
+        WHERE id = #{id}
+        AND status IN ('IN_PROGRESS', 'REJECTED')
+    </update>
+
     <!-- A11 관련 작업: 같은 설비, 정규 생산(TEST 제외), 체결 종료 시각 [from, to) -->
     <sql id="relatedRunWhere">
         WHERE r.machine_id = #{machineId}

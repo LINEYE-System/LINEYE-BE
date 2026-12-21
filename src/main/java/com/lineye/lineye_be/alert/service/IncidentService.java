@@ -8,6 +8,8 @@ import com.lineye.lineye_be.global.response.ListResponse;
 import com.lineye.lineye_be.global.response.PageQuery;
 import com.lineye.lineye_be.global.response.PageResponse;
 import com.lineye.lineye_be.member.dto.Role;
+import com.lineye.lineye_be.report.dto.ResponseListItem;
+import com.lineye.lineye_be.report.mapper.ResponseMapper;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -21,6 +23,7 @@ import java.util.List;
 public class IncidentService {
 
     private final IncidentMapper incidentMapper;
+    private final ResponseMapper responseMapper;
 
     @Transactional(readOnly = true)
     public PageResponse<IncidentListItem> search(IncidentSearchCondition cond, PageQuery page) {
@@ -42,8 +45,12 @@ public class IncidentService {
                 .map(IncidentDetailResponse.RunItem::from)
                 .toList();
 
+        List<ResponseListItem> responses = responseMapper.findByIncidentId(id).stream()
+                .map(ResponseListItem::from)
+                .toList();
+
         return new IncidentDetailResponse(IncidentDetailResponse.IncidentInfo.from(incident), alerts, runs,
-                incidentMapper.countProducts(id), List.of(), List.of(),
+                incidentMapper.countProducts(id), responses, List.of(),
                 allowedActions(incident, memberId, role));
     }
 

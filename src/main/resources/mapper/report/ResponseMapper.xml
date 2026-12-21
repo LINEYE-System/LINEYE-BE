@@ -1,0 +1,123 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.lineye.lineye_be.report.mapper.ResponseMapper">
+
+    <!-- status(DRAFT)·version(0)·작성 시각은 DB 기본값 -->
+    <insert id="insert" useGeneratedKeys="true" keyColumn="id" keyProperty="id">
+        INSERT INTO response_record (incident_id, author_id, analysis_id, title, inspection_note, cause, action_note)
+        VALUES (#{incidentId}, #{authorId}, #{analysisId}, #{title}, #{inspectionNote}, #{cause}, #{actionNote})
+    </insert>
+
+    <!-- version은 화면이 보낸 값. 그사이 바뀌었거나 수정할 수 없는 상태면 0행이 바뀐다 -->
+    <update id="update">
+        UPDATE response_record
+        SET title = #{title},
+        inspection_note = #{inspectionNote},
+        cause = #{cause},
+        action_note = #{actionNote},
+        analysis_id = #{analysisId},
+        updated_at = CURRENT_TIMESTAMP(6),
+        version = version + 1
+        WHERE id = #{id}
+        AND version = #{version}
+        AND status IN ('DRAFT', 'REJECTED')
+        AND deleted_at IS NULL
+    </update>
+
+    <!-- 행은 지우지 않고 삭제 시각만 남긴다. 작성 중(DRAFT)이 아니거나 version이 다르면 0행 -->
+    <update id="softDelete">
+        UPDATE response_record
+        SET deleted_at = CURRENT_TIMESTAMP(6),
+        updated_at = CURRENT_TIMESTAMP(6),
+        version = version + 1
+        WHERE id = #{id}
+        AND version = #{version}
+        AND status = 'DRAFT'
+        AND deleted_at IS NULL
+    </update>
+
+    <!-- 작성 중(DRAFT) 또는 반려됨(REJECTED)만 제출. version이 다르면 0행 -->
+    <update id="submit">
+        UPDATE response_record
+        SET status = 'SUBMITTED',
+        updated_at = CURRENT_TIMESTAMP(6),
+        version = version + 1
+        WHERE id = #{id}
+        AND version = #{version}
+        AND status IN ('DRAFT', 'REJECTED')
+        AND deleted_at IS NULL
+    </update>
+
+    <!-- 제출본 사본: 지금 기록 내용을 JSON으로 복사한다. submit 뒤에 부르므로 r.version이 제출 후 version
+         id는 숫자 문자열로 (NULL은 JSON null). 검토 전(decision NULL) 행이 품질 담당자의 검토 대기 업무 -->
+    <insert id="insertSubmission">
+        INSERT INTO report_submission (response_id, submitted_by, submitted_version, snapshot)
+        SELECT r.id, r.author_id, r.version,
+        JSON_OBJECT('alertId', CAST(r.incident_id AS CHAR),
+        'title', r.title,
+        'inspectionNote', r.inspection_note,
+        'cause', r.cause,
+        'actionNote', r.action_note,
+        'analysisId', CAST(r.analysis_id AS CHAR),
+        'authorId', CAST(r.author_id AS CHAR),
+        'authorName', m.name)
+        FROM response_record r
+        JOIN member m ON m.id = r.author_id
+        WHERE r.id = #{id}
+    </insert>
+
+    <!-- 상세와 목록이 같은 칸·같은 JOIN을 쓴다 -->
+    <sql id="selectRecord">
+        SELECT r.id, r.incident_id, i.machine_id, r.author_id, m.name AS author_name, r.analysis_id,
+        r.title, r.inspection_note, r.cause, r.action_note, r.status, r.created_at, r.updated_at, r.version
+        FROM response_record r
+        JOIN incident i ON i.id = r.incident_id
+        JOIN member m ON m.id = r.author_id
+    </sql>
+
+    <!-- 삭제된 기록은 찾지 않는다 -->
+    <select id="findById" resultType="com.lineye.lineye_be.report.dto.ResponseRecord">
+        <include refid="selectRecord"/>
+        WHERE r.id = #{id}
+        AND r.deleted_at IS NULL
+    </select>
+
+    <!-- A08 대응 건 상세의 responses[]: 삭제되지 않은 기록, 시간 순 -->
+    <select id="findByIncidentId" resultType="com.lineye.lineye_be.report.dto.ResponseRecord">
+        <include refid="selectRecord"/>
+        WHERE r.incident_id = #{incidentId}
+        AND r.deleted_at IS NULL
+        ORDER BY r.created_at, r.id
+    </select>
+
+    <!-- 목록과 개수에 같은 조건을 쓴다. 삭제된 기록은 항상 뺀다 -->
+    <sql id="searchWhere">
+        WHERE r.deleted_at IS NULL
+        <if test="cond.alertId != null">AND r.incident_id = #{cond.alertId}</if>
+        <if test="cond.machineId != null">AND i.machine_id = #{cond.machineId}</if>
+        <if test="cond.authorId != null">AND r.author_id = #{cond.authorId}</if>
+        <if test="cond.status != null">AND r.status = #{cond.status}</if>
+        <if test="cond.q != null and cond.q != ''">AND r.title LIKE CONCAT('%', #{cond.q}, '%')</if>
+        <if test="cond.from != null">AND r.created_at &gt;= #{cond.from}</if>
+        <if test="cond.to != null">AND r.created_at &lt; #{cond.to}</if>
+    </sql>
+
+    <select id="search" resultType="com.lineye.lineye_be.report.dto.ResponseRecord">
+        <include refid="selectRecord"/>
+        <include refid="searchWhere"/>
+        ORDER BY r.created_at DESC, r.id DESC
+        LIMIT #{limit} OFFSET #{offset}
+    </select>
+
+    <select id="count" resultType="long">
+        SELECT COUNT(*)
+        FROM response_record r
+        JOIN incident i ON i.id = r.incident_id
+        <include refid="searchWhere"/>
+    </select>
+
+    <!-- 연결하려는 AI 분석이 같은 대응 건의 것인지 -->
+    <select id="countAnalysis" resultType="long">
+        SELECT COUNT(*) FROM ai_analysis WHERE id = #{analysisId} AND incident_id = #{incidentId}
+    </select>
+</mapper>
