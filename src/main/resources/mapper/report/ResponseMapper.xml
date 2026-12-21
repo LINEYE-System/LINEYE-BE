@@ -36,6 +36,36 @@
         AND deleted_at IS NULL
     </update>
 
+    <!-- 작성 중(DRAFT) 또는 반려됨(REJECTED)만 제출. version이 다르면 0행 -->
+    <update id="submit">
+        UPDATE response_record
+        SET status = 'SUBMITTED',
+        updated_at = CURRENT_TIMESTAMP(6),
+        version = version + 1
+        WHERE id = #{id}
+        AND version = #{version}
+        AND status IN ('DRAFT', 'REJECTED')
+        AND deleted_at IS NULL
+    </update>
+
+    <!-- 제출본 사본: 지금 기록 내용을 JSON으로 복사한다. submit 뒤에 부르므로 r.version이 제출 후 version
+         id는 숫자 문자열로 (NULL은 JSON null). 검토 전(decision NULL) 행이 품질 담당자의 검토 대기 업무 -->
+    <insert id="insertSubmission">
+        INSERT INTO report_submission (response_id, submitted_by, submitted_version, snapshot)
+        SELECT r.id, r.author_id, r.version,
+        JSON_OBJECT('alertId', CAST(r.incident_id AS CHAR),
+        'title', r.title,
+        'inspectionNote', r.inspection_note,
+        'cause', r.cause,
+        'actionNote', r.action_note,
+        'analysisId', CAST(r.analysis_id AS CHAR),
+        'authorId', CAST(r.author_id AS CHAR),
+        'authorName', m.name)
+        FROM response_record r
+        JOIN member m ON m.id = r.author_id
+        WHERE r.id = #{id}
+    </insert>
+
     <!-- 상세와 목록이 같은 칸·같은 JOIN을 쓴다 -->
     <sql id="selectRecord">
         SELECT r.id, r.incident_id, i.machine_id, r.author_id, m.name AS author_name, r.analysis_id,

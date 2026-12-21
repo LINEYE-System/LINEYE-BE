@@ -28,6 +28,8 @@ public interface IncidentMapper {
 
     int claim(@Param("id") Long id, @Param("memberId") Long memberId, @Param("version") int version);
 
+    int markSubmitted(@Param("id") Long id);
+
     List<RunSummary> findRelatedRuns(@Param("machineId") String machineId, @Param("from") OffsetDateTime from,
                                      @Param("to") OffsetDateTime to, @Param("limit") int limit, @Param("offset") int offset);
 

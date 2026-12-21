@@ -57,4 +57,12 @@ public class ResponseController {
     public void delete(@PathVariable Long id, @RequestParam int version, @AuthenticationPrincipal Jwt jwt) {
         responseService.delete(id, Long.valueOf(jwt.getSubject()), version);
     }
+
+    // 생산 담당자 본인의 DRAFT·REJECTED 기록을 품질 담당자에게 검토 요청
+    @PostMapping("/{id}/submit")
+    @PreAuthorize("hasRole('PRODUCTION')")
+    public ResponseRecordResponse submit(@PathVariable Long id, @Valid @RequestBody SubmitResponseRequest request,
+                                         @AuthenticationPrincipal Jwt jwt) {
+        return responseService.submit(id, Long.valueOf(jwt.getSubject()), request.version());
+    }
 }

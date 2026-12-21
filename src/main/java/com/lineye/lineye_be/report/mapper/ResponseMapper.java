@@ -17,6 +17,10 @@ public interface ResponseMapper {
 
     int softDelete(@Param("id") Long id, @Param("version") int version);
 
+    int submit(@Param("id") Long id, @Param("version") int version);
+
+    void insertSubmission(Long id);
+
     Optional<ResponseRecord> findById(Long id);
 
     List<ResponseRecord> search(@Param("cond") ResponseSearchCondition cond,

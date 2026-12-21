@@ -99,6 +99,26 @@ public class ResponseService {
         }
     }
 
+    // 조치 기록 제출 + 제출본 사본 저장 + 대응 건 SUBMITTED. 셋 중 하나라도 실패하면 모두 되돌린다
+    @Transactional
+    public ResponseRecordResponse submit(Long id, Long memberId, int version) {
+        ResponseRecord record = findResponse(id);
+        if (!memberId.equals(record.getAuthorId())) {
+            throw new BusinessException(ErrorCode.FORBIDDEN, "본인이 작성한 조치 기록만 제출할 수 있습니다.");
+        }
+        if (record.getStatus() != ResponseStatus.DRAFT && record.getStatus() != ResponseStatus.REJECTED) {
+            throw new BusinessException(ErrorCode.STATE_CONFLICT, "이미 제출되었거나 승인된 조치 기록입니다.");
+        }
+        if (record.getVersion() != version || responseMapper.submit(id, version) == 0) {
+            throw new BusinessException(ErrorCode.VERSION_CONFLICT);
+        }
+        // 첫 제출은 처리 중(IN_PROGRESS), 재제출은 반려됨(REJECTED) 대응 건이어야 한다
+        if (incidentMapper.markSubmitted(record.getIncidentId()) == 0) {
+            throw new BusinessException(ErrorCode.STATE_CONFLICT, "대응 건이 제출할 수 있는 상태가 아닙니다.");
+        }
+        responseMapper.insertSubmission(id);
+        return ResponseRecordResponse.from(findResponse(id));
+    }
 
     @Transactional(readOnly = true)
     public ResponseRecordResponse getDetail(Long id) {
