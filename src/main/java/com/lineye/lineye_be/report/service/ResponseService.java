@@ -5,14 +5,16 @@ import com.lineye.lineye_be.alert.dto.IncidentStatus;
 import com.lineye.lineye_be.alert.mapper.IncidentMapper;
 import com.lineye.lineye_be.global.error.BusinessException;
 import com.lineye.lineye_be.global.error.ErrorCode;
-import com.lineye.lineye_be.report.dto.CreateResponseRequest;
-import com.lineye.lineye_be.report.dto.ResponseRecord;
-import com.lineye.lineye_be.report.dto.ResponseRecordResponse;
+import com.lineye.lineye_be.global.response.ListResponse;
+import com.lineye.lineye_be.global.response.PageQuery;
+import com.lineye.lineye_be.report.dto.*;
 import com.lineye.lineye_be.report.mapper.ResponseMapper;
 import lombok.RequiredArgsConstructor;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+
+import java.util.List;
 
 @Service
 @RequiredArgsConstructor
@@ -56,6 +58,19 @@ public class ResponseService {
         }
 
         return ResponseRecordResponse.from(findResponse(record.getId()));
+    }
+
+    @Transactional(readOnly = true)
+    public ResponseRecordResponse getDetail(Long id) {
+        return ResponseRecordResponse.from(findResponse(id));
+    }
+
+    @Transactional(readOnly = true)
+    public ListResponse<ResponseListItem> search(ResponseSearchCondition cond, PageQuery page) {
+        List<ResponseListItem> items = responseMapper.search(cond, page.size(), page.offset()).stream()
+                .map(ResponseListItem::from)
+                .toList();
+        return new ListResponse<>(items, responseMapper.count(cond));
     }
 
     private ResponseRecord findResponse(Long id) {

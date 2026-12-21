@@ -1,9 +1,11 @@
 package com.lineye.lineye_be.report.mapper;
 
 import com.lineye.lineye_be.report.dto.ResponseRecord;
+import com.lineye.lineye_be.report.dto.ResponseSearchCondition;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
 
+import java.util.List;
 import java.util.Optional;
 
 @Mapper
@@ -12,6 +14,11 @@ public interface ResponseMapper {
     void insert(ResponseRecord record);
 
     Optional<ResponseRecord> findById(Long id);
+
+    List<ResponseRecord> search(@Param("cond") ResponseSearchCondition cond,
+                                @Param("limit") int limit, @Param("offset") int offset);
+
+    long count(@Param("cond") ResponseSearchCondition cond);
 
     long countAnalysis(@Param("analysisId") Long analysisId, @Param("incidentId") Long incidentId);
 }

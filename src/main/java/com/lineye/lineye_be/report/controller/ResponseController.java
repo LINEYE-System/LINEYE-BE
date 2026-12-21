@@ -1,7 +1,8 @@
 package com.lineye.lineye_be.report.controller;
 
-import com.lineye.lineye_be.report.dto.CreateResponseRequest;
-import com.lineye.lineye_be.report.dto.ResponseRecordResponse;
+import com.lineye.lineye_be.global.response.ListResponse;
+import com.lineye.lineye_be.global.response.PageQuery;
+import com.lineye.lineye_be.report.dto.*;
 import com.lineye.lineye_be.report.service.ResponseService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
@@ -10,6 +11,7 @@ import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.bind.annotation.ResponseStatus;
 
 @RestController
 @RequestMapping("/api/v1/responses")
@@ -17,6 +19,19 @@ import org.springframework.web.bind.annotation.*;
 public class ResponseController {
 
     private final ResponseService responseService;
+
+    // 생산, 품질 공통 조회(삭제된 기록 제외)
+    @GetMapping
+    public ListResponse<ResponseListItem> search(@ModelAttribute ResponseSearchCondition cond,
+                                                 @ModelAttribute PageQuery page) {
+        return responseService.search(cond, page);
+    }
+
+    // 생산, 품질 공통 조회. 삭제된 기록이면 404
+    @GetMapping("/{id}")
+    public ResponseRecordResponse getDetail(@PathVariable Long id) {
+        return responseService.getDetail(id);
+    }
 
     // 생산 담당자만. 그중에서도 대응 건 담당자 본인인지는 Service에서 확인
     @PostMapping
