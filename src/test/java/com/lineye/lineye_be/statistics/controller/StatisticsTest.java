@@ -138,6 +138,45 @@ class StatisticsTest {
                 .andExpect(jsonPath("$.fieldErrors[0].field").value("from"));
     }
 
+    @Test
+    void 추이는_빈_구간도_0으로_채우고_단위마다_조회_기간_한도가_있다() throws Exception {
+        // 하루 단위: 12-17(전날 NOK 1건)과 12-18
+        mockMvc.perform(get("/api/v1/statistics").param("from", "2026-12-17T00:00:00+09:00").param("to", TO)
+                        .param("machineId", "M07")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.bucket").value("DAY"))
+                .andExpect(jsonPath("$.series.length()").value(2))
+                .andExpect(jsonPath("$.series[0].start").value("2026-12-17T00:00:00+09:00"))
+                .andExpect(jsonPath("$.series[0].runNok").value(1))
+                .andExpect(jsonPath("$.series[0].nokRate").value(1.0))
+                .andExpect(jsonPath("$.series[1].runTotal").value(4))
+                .andExpect(jsonPath("$.series[1].spcAbnormal").value(1))
+                .andExpect(jsonPath("$.series[1].alertTotal").value(2));
+
+        // 시간 단위: 9시(2건) · 10시(1건) · 11시(없음 → 0, 비율 null)
+        mockMvc.perform(get("/api/v1/statistics").param("from", "2026-12-18T09:00:00+09:00")
+                        .param("to", "2026-12-18T12:00:00+09:00").param("machineId", "M07").param("bucket", "HOUR")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + token))
+                .andExpect(jsonPath("$.series.length()").value(3))
+                .andExpect(jsonPath("$.series[0].runTotal").value(2))
+                .andExpect(jsonPath("$.series[1].start").value("2026-12-18T10:00:00+09:00"))
+                .andExpect(jsonPath("$.series[1].alertTotal").value(1))
+                .andExpect(jsonPath("$.series[2].runTotal").value(0))
+                .andExpect(jsonPath("$.series[2].nokRate").value(nullValue()));
+
+        // 시간 단위로 8일, 없는 단위는 400
+        mockMvc.perform(get("/api/v1/statistics").param("from", "2026-12-10T00:00:00+09:00").param("to", TO)
+                        .param("bucket", "HOUR")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + token))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.fieldErrors[0].field").value("bucket"));
+        mockMvc.perform(get("/api/v1/statistics").param("bucket", "WEEK")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + token))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.fieldErrors[0].field").value("bucket"));
+    }
+
     private void insertProduct(String id, String machineId, String status, String createdAt) {
         jdbcTemplate.update("INSERT INTO product (id, machine_id, status, created_at) VALUES (?, ?, ?, ?)",
                 id, machineId, status, createdAt);
