@@ -1,0 +1,100 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.lineye.lineye_be.statistics.mapper.StatisticsMapper">
+
+    <!-- 정규 생산 작업, 끝난 시각이 기간 안 -->
+    <sql id="runFilter">
+        r.mode = 'PRODUCTION'
+        AND r.ended_at &gt;= #{from}
+        AND r.ended_at &lt; #{to}
+        <if test="machineId != null and machineId != ''">
+            AND r.machine_id = #{machineId}
+        </if>
+    </sql>
+
+    <!-- 행이 없으면 SUM은 NULL이라 COALESCE로 0. 비율은 NULLIF로 분모 0이면 NULL -->
+    <select id="countRuns" resultType="com.lineye.lineye_be.statistics.dto.RunCounts">
+        SELECT COUNT(*) AS total,
+        COALESCE(SUM(r.result = 'OK'), 0) AS ok,
+        COALESCE(SUM(r.result = 'NOK'), 0) AS nok,
+        ROUND(SUM(r.result = 'NOK') / NULLIF(COUNT(*), 0), 4) AS nok_rate
+        FROM tightening_run r
+        WHERE
+        <include refid="runFilter"/>
+    </select>
+
+    <select id="countSpc" resultType="com.lineye.lineye_be.statistics.dto.SpcCounts">
+        SELECT COUNT(*) AS total,
+        COALESCE(SUM(r.spc_status = 'NORMAL'), 0) AS normal,
+        COALESCE(SUM(r.spc_status = 'ABNORMAL'), 0) AS abnormal,
+        COALESCE(SUM(r.spc_status = 'NOT_EVALUATED'), 0) AS not_evaluated,
+        ROUND(SUM(r.spc_status = 'ABNORMAL') / NULLIF(SUM(r.spc_status IN ('NORMAL', 'ABNORMAL')), 0), 4)
+        AS abnormal_rate
+        FROM tightening_run r
+        WHERE
+        <include refid="runFilter"/>
+    </select>
+
+    <!-- 제품은 만든 시각 기준(A12 목록과 같음), 상태는 지금 상태 -->
+    <select id="countProducts" resultType="com.lineye.lineye_be.statistics.dto.ProductCounts">
+        SELECT COUNT(*) AS total,
+        COALESCE(SUM(p.status = 'WAITING'), 0) AS waiting,
+        COALESCE(SUM(p.status = 'READY'), 0) AS ready,
+        COALESCE(SUM(p.status = 'HOLD'), 0) AS hold,
+        COALESCE(SUM(p.status = 'APPROVED'), 0) AS approved,
+        COALESCE(SUM(p.status = 'SCRAPPED'), 0) AS scrapped,
+        COALESCE(SUM(p.status IN ('APPROVED', 'SCRAPPED')), 0) AS decided,
+        ROUND(SUM(p.status = 'SCRAPPED') / NULLIF(SUM(p.status IN ('APPROVED', 'SCRAPPED')), 0), 4) AS scrap_rate
+        FROM product p
+        WHERE p.mode = 'PRODUCTION'
+        AND p.created_at &gt;= #{from}
+        AND p.created_at &lt; #{to}
+        <if test="machineId != null and machineId != ''">
+            AND p.machine_id = #{machineId}
+        </if>
+    </select>
+
+    <!-- 경보는 경보 시각 기준, 정규 생산 작업에서 난 것만 -->
+    <select id="countAlerts" resultType="com.lineye.lineye_be.statistics.dto.AlertCounts">
+        SELECT COUNT(*) AS total,
+        COALESCE(SUM(a.type = 'NOK'), 0) AS nok,
+        COALESCE(SUM(a.type = 'SPC'), 0) AS spc,
+        COALESCE(SUM(a.type = 'NOT_EVALUATED'), 0) AS not_evaluated
+        FROM alert a
+        JOIN tightening_run r ON r.event_id = a.run_id
+        WHERE r.mode = 'PRODUCTION'
+        AND a.occurred_at &gt;= #{from}
+        AND a.occurred_at &lt; #{to}
+        <if test="machineId != null and machineId != ''">
+            AND r.machine_id = #{machineId}
+        </if>
+    </select>
+
+    <!-- 끝난 시각을 구간 시작 시각으로 자른다 (DB 연결 시간대가 +09:00이라 KST 기준) -->
+    <select id="countRunsByBucket" resultType="com.lineye.lineye_be.statistics.dto.RunBucket">
+        SELECT CAST(DATE_FORMAT(r.ended_at, #{bucket.sqlFormat}) AS DATETIME) AS start,
+        COUNT(*) AS run_total,
+        SUM(r.result = 'NOK') AS run_nok,
+        SUM(r.spc_status = 'ABNORMAL') AS spc_abnormal
+        FROM tightening_run r
+        WHERE
+        <include refid="runFilter"/>
+        GROUP BY start
+        ORDER BY start
+    </select>
+
+    <select id="countAlertsByBucket" resultType="com.lineye.lineye_be.statistics.dto.AlertBucket">
+        SELECT CAST(DATE_FORMAT(a.occurred_at, #{bucket.sqlFormat}) AS DATETIME) AS start,
+        COUNT(*) AS alert_total
+        FROM alert a
+        JOIN tightening_run r ON r.event_id = a.run_id
+        WHERE r.mode = 'PRODUCTION'
+        AND a.occurred_at &gt;= #{from}
+        AND a.occurred_at &lt; #{to}
+        <if test="machineId != null and machineId != ''">
+            AND r.machine_id = #{machineId}
+        </if>
+        GROUP BY start
+        ORDER BY start
+    </select>
+</mapper>

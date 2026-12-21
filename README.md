@@ -206,6 +206,26 @@ docker compose up -d
 - 목록은 최신 요청 순이고 `summary`까지만 줍니다. 원인 후보·근거는 상세에서 봅니다.
 - 로컬에서 쓰려면 `.env`의 `GMS_KEY`에 **본인이 발급받은 키**를 넣습니다. `local` 프로필은 `.env`를 읽습니다(키가 없어도 서버는 켜지고, AI 요청만 502).
 
+### 품질 통계 (로그인 필요)
+
+| API                      | 하는 일          | 요청                                             | 응답                                                                                     |
+|--------------------------|------------------|--------------------------------------------------|------------------------------------------------------------------------------------------|
+| `GET /api/v1/statistics` | 기간·설비별 집계 | Query `from, to, machineId, bucket: HOUR \| DAY` | 200 `{from, to, machineId, bucket, runCounts, productCounts, spcCounts, alerts, series}` |
+
+- 정규 생산만 셉니다(시험 가동 제외). 기간은 `[from, to)`, 한국 시간(KST) 기준입니다. 비우면 최근 7일(오늘 0시 − 6일 ~ 지금), `bucket`은 `DAY`입니다.
+- `runCounts {total, ok, nok, nokRate}`: 작업 끝난 시각 기준. `nokRate = nok / total`.
+- `productCounts {total, waiting, ready, hold, approved, scrapped, decided, scrapRate}`: 제품 생성 시각 기준, 상태는 **지금 상태**.
+  `decided = approved + scrapped`(판정이 끝난 제품), `scrapRate = scrapped / decided`.
+- `spcCounts {total, normal, abnormal, notEvaluated, abnormalRate}`: 작업별 SPC 판정. 미평가는 분모에서 빼고 따로 셉니다
+  (`abnormal / (normal + abnormal)`).
+- `alerts {total, nok, spc, notEvaluated}`: 경보 시각 기준, 유형별 개별 경보 수.
+- 비율은 소수 4자리(0.125 = 12.5%)이고, **분모가 0이면 `null`**입니다(0%와 구분).
+- `series[{start, runTotal, runNok, nokRate, spcAbnormal, alertTotal}]`: 구간별 추이. 작업이 없는 구간도 0으로 채워 빠짐없이 줍니다.
+  `HOUR`는 7일, `DAY`는 92일까지 조회할 수 있습니다(넘으면 400 `fieldErrors: bucket`). `bucket`은 대문자만 됩니다.
+- 시작이 끝보다 늦거나 같으면 400 `fieldErrors: from`. 주소에 시각을 넣을 때 `+`는 `%2B`로 씁니다.
+
+### 환경변수
+
 | 이름                    | 설명                                                        | 로컬 기본값    |
 |-------------------------|-------------------------------------------------------------|----------------|
 | `JWT_SECRET`            | 토큰 서명 비밀키(32바이트 이상). **서버에서는 반드시 설정** | 개발용 값      |
