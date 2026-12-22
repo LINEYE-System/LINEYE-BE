@@ -58,8 +58,12 @@ public class IncidentService {
                 .map(AnalysisListItem::from)
                 .toList();
 
+        List<IncidentDetailResponse.DecisionItem> decisions = incidentMapper.findDecisions(id).stream()
+                .map(IncidentDetailResponse.DecisionItem::from)
+                .toList();
+
         return new IncidentDetailResponse(IncidentDetailResponse.IncidentInfo.from(incident), alerts, runs,
-                incidentMapper.countProducts(id), responses, analyses,
+                incidentMapper.countProducts(id), responses, analyses, decisions,
                 allowedActions(incident, memberId, role));
     }
 

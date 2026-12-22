@@ -39,6 +39,8 @@ public interface IncidentMapper {
     void insertDecision(@Param("incidentId") Long incidentId, @Param("actorId") Long actorId,
                         @Param("reason") String reason);
 
+    List<ProductionDecision> findDecisions(Long incidentId);
+
     boolean hasCloseGround(Long id);
 
     long countHeldProducts(Long incidentId);

@@ -17,5 +17,8 @@ public class Incident {
     private OffsetDateTime firstAt;
     private OffsetDateTime lastAt;
     private OffsetDateTime closedAt;
+    private Long closedBy;
+    private String closedByName;
+    private String closeReason;
     private int version;
 }

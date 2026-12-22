@@ -36,9 +36,10 @@
 
     <select id="findById" resultType="com.lineye.lineye_be.alert.dto.Incident">
         SELECT i.id, i.machine_id, i.status, i.assignee_id, m.name AS assignee_name,
-        i.first_at, i.last_at, i.closed_at, i.version
+        i.first_at, i.last_at, i.closed_at, i.closed_by, c.name AS closed_by_name, i.close_reason, i.version
         FROM incident i
         LEFT JOIN member m ON m.id = i.assignee_id
+        LEFT JOIN member c ON c.id = i.closed_by
         WHERE i.id = #{id}
     </select>
 
@@ -117,6 +118,14 @@
         INSERT INTO production_decision (incident_id, actor_id, reason)
         VALUES (#{incidentId}, #{actorId}, #{reason})
     </insert>
+
+    <select id="findDecisions" resultType="com.lineye.lineye_be.alert.dto.ProductionDecision">
+        SELECT d.id, d.actor_id, m.name AS actor_name, d.reason, d.decided_at
+        FROM production_decision d
+        JOIN member m ON m.id = d.actor_id
+        WHERE d.incident_id = #{incidentId}
+        ORDER BY d.decided_at, d.id
+    </select>
 
     <!-- A10 종료 근거: 시험 가동 통과(설비 복귀 검토) 또는 생산 지속 판단. 마지막 경보보다 나중 것만 인정한다 -->
     <select id="hasCloseGround" resultType="boolean">
