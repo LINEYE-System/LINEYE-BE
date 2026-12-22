@@ -104,6 +104,37 @@ docker compose up -d
 - 탈퇴는 계정 비활성화입니다(기록 보존). 같은 아이디로 다시 가입할 수 없습니다.
 - DELETE도 본문을 보냅니다. axios는 `axios.delete('/api/v1/me', { data: { currentPassword } })`처럼 `data`에 넣습니다.
 
+### 설비 상세 (로그인 필요)
+
+| API | 하는 일 | 요청 | 응답 |
+|-----|---------|------|------|
+| `GET /api/v1/machines/{id}` | 설비 상세 조회 | Path `id` (예: `M01`) | 200 `{id, name, reportedState, reportedAt, lastSeenAt, version}` |
+
+- 생산·품질 담당자 모두 사용자 JWT(`Authorization: Bearer {accessToken}`)로 조회합니다. 설비 API Key로 호출하는 수집 API와 별개입니다.
+- `reportedState`는 DB에 저장된 마지막 보고 상태입니다: `STOPPED`, `RUNNING`, `FAULT_STOPPED`, `TEST_RUNNING`.
+- `reportedAt`은 마지막 상태 보고 시각, `lastSeenAt`은 서버가 마지막으로 설비 통신을 확인한 시각입니다. 아직 이력이 없으면 `null`입니다.
+- 조회 요청 자체는 설비 상태·통신 시각·version을 변경하지 않습니다. START·STOP은 명령 등록 후 설비의 ACK가 반영되면 조회 상태가 바뀝니다.
+- `version`은 제어 명령 등록 시 사용하는 현재 설비 버전입니다. API Key와 해시값은 응답에 포함하지 않습니다.
+- 존재하지 않는 설비는 404 `NOT_FOUND`, 로그인하지 않은 요청은 401 `UNAUTHENTICATED`입니다.
+
+```http
+GET /api/v1/machines/M01
+Authorization: Bearer {accessToken}
+```
+
+응답 예시 (아직 통신하지 않은 설비):
+
+```json
+{
+  "id": "M01",
+  "name": "1호기",
+  "reportedState": "STOPPED",
+  "reportedAt": null,
+  "lastSeenAt": null,
+  "version": 0
+}
+```
+
 ### 이상 대응 (로그인 필요)
 
 | API                                    | 하는 일             | 요청                                                              | 응답                                                                                     |

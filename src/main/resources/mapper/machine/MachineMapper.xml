@@ -3,6 +3,18 @@
 
 <mapper namespace="com.lineye.lineye_be.machine.mapper.MachineMapper">
 
+    <select id="findDetailById"
+            resultType="com.lineye.lineye_be.machine.dto.MachineDetailResponse">
+        SELECT id,
+               name,
+               reported_state,
+               reported_at,
+               last_seen_at,
+               version
+        FROM machine
+        WHERE id = #{machineId}
+    </select>
+
     <update id="updateApiKeyHash">
         UPDATE machine
         SET api_key_hash = #{apiKeyHash}
