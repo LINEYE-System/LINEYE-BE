@@ -65,6 +65,8 @@ docker compose ps             # STATUS가 healthy인지 확인
   시드는 파일 내용이 바뀔 때만 다시 실행되므로, 시험한 뒤 처음 상태로 되돌리려면 아래 "DB 초기화"를 하고 서버를 다시 켭니다.
 - AI 분석 확인용 데이터: 체결 단계 측정값, SPC 기준(`S04_STANDARD` 좌·우 × 3지표)·평가, AI 분석 기록 1(대응 건 3, 성공) / 2(대응 건 4, 실패
   `AI_TIMEOUT`) / 3(대응 건 없이 M01, 성공). 기준·평가는 화면 확인용 가상 값입니다.
+- 대응 종료 확인용 데이터: 보고 승인까지 끝난 대응 건 7(M06 정지, 시험 통과, 보류 제품 P-SEED-012가 남음 → 사용 승인하면 종료 가능) /
+  8(M07 가동 중, 제품 처리 끝 → 생산 지속 판단을 기록하면 종료 가능).
 
 ### DB 초기화
 
@@ -107,7 +109,7 @@ docker compose up -d
 | API                                    | 하는 일             | 요청                                                              | 응답                                                                                     |
 |----------------------------------------|---------------------|-------------------------------------------------------------------|------------------------------------------------------------------------------------------|
 | `GET /api/v1/alerts`                   | 대응 건 목록        | Query `from, to, machineId, type, status, assigneeId, page, size` | 200 `{items, page, size, total}`                                                         |
-| `GET /api/v1/alerts/{id}`              | 대응 건 상세        | 없음                                                              | 200 `{incident, alerts, runs, relatedProductCount, responses, analyses, allowedActions}` |
+| `GET /api/v1/alerts/{id}`              | 대응 건 상세        | 없음                                                              | 200 `{incident, alerts, runs, relatedProductCount, responses, analyses, productionDecisions, allowedActions}` |
 | `POST /api/v1/alerts/{id}/claim`       | 접수 (생산 담당자)  | `{version}`                                                       | 200 `{incident}`                                                                         |
 | `GET /api/v1/alerts/{id}/related-runs` | 영향 가능 작업 후보 | Query `from, to, page, size`                                      | 200 `{items, total}`                                                                     |
 
@@ -116,8 +118,11 @@ docker compose up -d
 - 목록 기간은 최근 경보 시각(`lastAt`) 기준 `[from, to)`이고 최근 순입니다. `type`은 `NOK`·`SPC`·`NOT_EVALUATED`, `status`는 `NEW`·
   `IN_PROGRESS`·`SUBMITTED`·`REVIEWED`·`REJECTED`·`CLOSED`입니다.
 - 버튼은 `allowedActions`로 표시합니다: `CLAIM`(접수), `WRITE_RESPONSE`(조치 기록 작성), `REVIEW_RESPONSE`(보고 검토, 품질 담당자),
-  `LINK_PRODUCTS`(영향 제품 연결·보류, 품질 담당자), `ANALYZE`(AI 분석 요청, 생산 담당자, 종료 전). 서버는 요청 때 다시 검사합니다.
+  `LINK_PRODUCTS`(영향 제품 연결·보류, 품질 담당자), `ANALYZE`(AI 분석 요청, 생산 담당자, 종료 전),
+  `CONTINUE_PRODUCTION`(생산 지속 판단, 품질 담당자, 종료 전·설비 가동 중), `CLOSE`(종료, 품질 담당자, `REVIEWED`). 서버는 요청 때 다시 검사합니다.
 - `analyses`는 이 대응 건의 AI 분석 목록(요청 순)이고, 모양은 AI 분석 목록 항목과 같습니다.
+- `productionDecisions`는 생산 지속 판단 이력(판단 순)입니다: `[{id, actorId, actorName, reason, decidedAt}]`.
+  종료된 대응 건은 `incident`에 `closedAt`·`closedBy`·`closedByName`·`closeReason`이 있고, 종료 전이면 모두 `null`입니다.
 - 접수는 상세에서 받은 `incident.version`을 보냅니다. 409 `STATE_CONFLICT`(이미 접수됨) 또는 `VERSION_CONFLICT`(화면이 오래됨)를 받으면 상세를 다시 불러옵니다.
   품질 담당자는 403입니다.
 - `related-runs`는 `from`을 비우면 최초 경보 시각, `to`를 비우면 종료 시각(끝나지 않았으면 지금)을 씁니다. 같은 설비의 정규 생산 작업만, 시간 순입니다. 후보일 뿐 불량 확정이 아닙니다.
@@ -185,6 +190,22 @@ docker compose up -d
 - 연결·보류의 `version`은 **대응 건**의 version이며, 성공하면 대응 건 version이 올라갑니다. `WAITING`·`READY`만 `HOLD`가 되고(`heldProductIds`),
   이미 보류·승인·폐기된 제품은 연결만 합니다. 다른 설비·시험 가동·없는 제품이 섞이면 400(`fieldErrors: productIds`), 종료된 대응 건은 409입니다.
 - 변경 API는 상세에서 받은 `version`을 보냅니다. 409 `VERSION_CONFLICT`면 다시 불러옵니다. 생산 담당자는 403입니다.
+
+### 생산 지속 판단·대응 종료 (품질 담당자)
+
+| API                                            | 하는 일             | 요청                | 응답             |
+|------------------------------------------------|---------------------|---------------------|------------------|
+| `POST /api/v1/alerts/{id}/continue-production` | 생산 지속 판단 기록 | `{version, reason}` | 200 `{incident}` |
+| `POST /api/v1/alerts/{id}/close`               | 대응 건 종료        | `{version, reason}` | 200 `{incident}` |
+
+- 생산 지속 판단: 이상 경보에도 생산을 계속하기로 한 근거를 남깁니다. 설비가 실제 가동 중(`RUNNING`)일 때만 되고, 대응 건 상태와 제품 보류는 바뀌지 않습니다.
+- 종료는 아래가 모두 끝나야 합니다. 빠진 것이 있으면 409 `STATE_CONFLICT`이고, 무엇이 남았는지 `message`로 알려 줍니다.
+  1. 조치 보고가 승인됨 (대응 건 `REVIEWED`)
+  2. 시험 가동 통과(`test_session`의 `PASSED`) 또는 생산 지속 판단이 있음. **마지막 경보(`lastAt`) 이후 것만** 인정하므로, 새 경보가 오면 다시 시험하거나 판단해야 합니다.
+  3. 연결된 제품 중 보류(`HOLD`)인 것이 없음
+- 종료하면 `CLOSED`가 되고 종료 시각·종료자·사유가 남습니다. 이후 경보는 새 대응 건으로 묶입니다.
+- 둘 다 `reason`이 필수이고 성공하면 대응 건 `version`이 올라갑니다. 409 `VERSION_CONFLICT`(다른 사람이 먼저 바꿨거나 종료 직전에 새 경보가 붙음)면
+  상세를 다시 불러옵니다. 생산 담당자는 403입니다.
 
 ### AI 분석 (로그인 필요)
 

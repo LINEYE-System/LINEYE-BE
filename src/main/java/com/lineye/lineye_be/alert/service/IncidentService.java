@@ -24,6 +24,8 @@ import java.util.List;
 @RequiredArgsConstructor
 public class IncidentService {
 
+    private static final String RUNNING = "RUNNING";
+
     private final IncidentMapper incidentMapper;
     private final ResponseMapper responseMapper;
     private final AnalysisMapper analysisMapper;
@@ -56,8 +58,12 @@ public class IncidentService {
                 .map(AnalysisListItem::from)
                 .toList();
 
+        List<IncidentDetailResponse.DecisionItem> decisions = incidentMapper.findDecisions(id).stream()
+                .map(IncidentDetailResponse.DecisionItem::from)
+                .toList();
+
         return new IncidentDetailResponse(IncidentDetailResponse.IncidentInfo.from(incident), alerts, runs,
-                incidentMapper.countProducts(id), responses, analyses,
+                incidentMapper.countProducts(id), responses, analyses, decisions,
                 allowedActions(incident, memberId, role));
     }
 
@@ -71,6 +77,50 @@ public class IncidentService {
         if (incident.getVersion() != version || incidentMapper.claim(id, memberId, version) == 0) {
             throw new BusinessException(ErrorCode.VERSION_CONFLICT);
         }
+        return IncidentResponse.from(findIncident(id));
+    }
+
+    // 보고 승인 → 설비 복귀 검토 또는 생산 지속 근거 → 보류 제품 처리까지 끝나야 종료할 수 있다
+    @Transactional
+    public IncidentResponse close(Long id, Long memberId, CloseRequest request) {
+        Incident incident = findIncident(id);
+        if (incident.getStatus() == IncidentStatus.CLOSED) {
+            throw new BusinessException(ErrorCode.STATE_CONFLICT, "이미 종료된 대응 건입니다.");
+        }
+        if (incident.getStatus() != IncidentStatus.REVIEWED) {
+            throw new BusinessException(ErrorCode.STATE_CONFLICT, "조치 보고가 승인되어야 종료할 수 있습니다.");
+        }
+        if (!incidentMapper.hasCloseGround(id)) {
+            throw new BusinessException(ErrorCode.STATE_CONFLICT,
+                    "마지막 경보 이후의 시험 가동 통과 또는 생산 지속 판단이 있어야 종료할 수 있습니다.");
+        }
+        long held = incidentMapper.countHeldProducts(id);
+        if (held > 0) {
+            throw new BusinessException(ErrorCode.STATE_CONFLICT,
+                    "보류 중인 관련 제품 " + held + "개를 먼저 처리해야 종료할 수 있습니다.");
+        }
+        if (incident.getVersion() != request.version()
+                || incidentMapper.close(incident, memberId, request.reason()) == 0) {
+            throw new BusinessException(ErrorCode.VERSION_CONFLICT);
+        }
+        return IncidentResponse.from(findIncident(id));
+    }
+
+    // 이상 경보에도 생산을 계속하기로 한 판단과 근거를 남긴다. 제품 보류는 그대로 둔다
+    @Transactional
+    public IncidentResponse continueProduction(Long id, Long memberId, ContinueProductionRequest request) {
+        Incident incident = findIncident(id);
+        if (incident.getStatus() == IncidentStatus.CLOSED) {
+            throw new BusinessException(ErrorCode.STATE_CONFLICT, "이미 종료된 대응 건입니다.");
+        }
+        if (!isMachineRunning(incident)) {
+            throw new BusinessException(ErrorCode.STATE_CONFLICT, "설비가 가동 중일 때만 생산 지속을 판단할 수 있습니다.");
+        }
+        if (incident.getVersion() != request.version()
+                || incidentMapper.increaseVersion(id, request.version()) == 0) {
+            throw new BusinessException(ErrorCode.VERSION_CONFLICT);
+        }
+        incidentMapper.insertDecision(id, memberId, request.reason());
         return IncidentResponse.from(findIncident(id));
     }
 
@@ -94,6 +144,10 @@ public class IncidentService {
                 .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "대응 건을 찾을 수 없습니다."));
     }
 
+    private boolean isMachineRunning(Incident incident) {
+        return RUNNING.equals(incidentMapper.findMachineState(incident.getMachineId()));
+    }
+
     // 화면 버튼 표시용. 실제 요청이 오면 각 API 가 다시 검사
     private List<IncidentAction> allowedActions(Incident incident, Long memberId, Role role) {
         List<IncidentAction> actions = new ArrayList<>();
@@ -101,8 +155,14 @@ public class IncidentService {
             if (incident.getStatus() == IncidentStatus.SUBMITTED) {
                 actions.add(IncidentAction.REVIEW_RESPONSE);
             }
+            if (incident.getStatus() == IncidentStatus.REVIEWED) {
+                actions.add(IncidentAction.CLOSE);
+            }
             if (incident.getStatus() != IncidentStatus.CLOSED) {
                 actions.add(IncidentAction.LINK_PRODUCTS);
+                if (isMachineRunning(incident)) {
+                    actions.add(IncidentAction.CONTINUE_PRODUCTION);
+                }
             }
             return actions;
         }

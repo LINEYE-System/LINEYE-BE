@@ -14,17 +14,30 @@ public record IncidentDetailResponse(IncidentInfo incident,
                                      long relatedProductCount,
                                      List<ResponseListItem> responses,  // 삭제되지 않은 조치 기록 (A17 목록과 같은 모양)
                                      List<AnalysisListItem> analyses,   // 이 대응 건의 AI 분석 (A23 목록과 같은 모양)
+                                     List<DecisionItem> productionDecisions,  // 생산 지속 판단 이력 (판단 순서)
                                      List<IncidentAction> allowedActions) {
 
     public record IncidentInfo(String id, String machineId, IncidentStatus status,
                                String assigneeId, String assigneeName,
                                OffsetDateTime firstAt, OffsetDateTime lastAt, OffsetDateTime closedAt,
+                               String closedBy, String closedByName, String closeReason,
                                int version) {
 
         public static IncidentInfo from(Incident i) {
             return new IncidentInfo(String.valueOf(i.getId()), i.getMachineId(), i.getStatus(),
                     i.getAssigneeId() == null ? null : String.valueOf(i.getAssigneeId()), i.getAssigneeName(),
-                    i.getFirstAt(), i.getLastAt(), i.getClosedAt(), i.getVersion());
+                    i.getFirstAt(), i.getLastAt(), i.getClosedAt(),
+                    i.getClosedBy() == null ? null : String.valueOf(i.getClosedBy()), i.getClosedByName(),
+                    i.getCloseReason(), i.getVersion());
+        }
+    }
+
+    public record DecisionItem(String id, String actorId, String actorName, String reason,
+                               OffsetDateTime decidedAt) {
+
+        public static DecisionItem from(ProductionDecision d) {
+            return new DecisionItem(String.valueOf(d.id()), String.valueOf(d.actorId()), d.actorName(),
+                    d.reason(), d.decidedAt());
         }
     }
 
