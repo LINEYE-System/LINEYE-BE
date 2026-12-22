@@ -1,0 +1,123 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+
+<mapper namespace="com.lineye.lineye_be.ingest.mapper.IngestMapper">
+
+    <select id="lockMachine" resultType="string">
+        SELECT program_key
+        FROM machine
+        WHERE id = #{machineId}
+        FOR UPDATE
+    </select>
+
+    <select id="findRunByEventId"
+            resultType="com.lineye.lineye_be.ingest.dto.ExistingRun">
+        SELECT machine_id,
+        payload_hash
+        FROM tightening_run
+        WHERE event_id = #{eventId}
+    </select>
+
+    <select id="findProduct"
+            resultType="com.lineye.lineye_be.ingest.dto.ProductIdentity">
+        SELECT machine_id,
+        mode,
+        test_session_id
+        FROM product
+        WHERE id = #{productId}
+    </select>
+
+    <select id="existsTestSession" resultType="boolean">
+        SELECT EXISTS (
+        SELECT 1
+        FROM test_session
+        WHERE id = #{testSessionId}
+        AND machine_id = #{machineId}
+        )
+    </select>
+
+    <insert id="insertProduct">
+        INSERT INTO product (
+        id,
+        machine_id,
+        mode,
+        test_session_id,
+        status
+        )
+        VALUES (
+        #{request.productId},
+        #{request.machineId},
+        #{request.mode},
+        #{request.testSessionId},
+        'WAITING'
+        )
+    </insert>
+
+    <insert id="insertRun">
+        INSERT INTO tightening_run (
+        event_id,
+        machine_id,
+        product_id,
+        sequence,
+        position,
+        mode,
+        test_session_id,
+        program_key,
+        started_at,
+        ended_at,
+        result,
+        final_torque_nm,
+        final_angle_deg,
+        total_time_sec,
+        spc_status,
+        payload_hash
+        )
+        VALUES (
+        #{request.eventId},
+        #{request.machineId},
+        #{request.productId},
+        #{request.sequence},
+        #{request.position},
+        #{request.mode},
+        #{request.testSessionId},
+        #{programKey},
+        #{request.startedAt},
+        #{request.endedAt},
+        #{request.result},
+        #{request.finalTorqueNm},
+        #{request.finalAngleDeg},
+        #{request.totalTimeSec},
+        'NOT_EVALUATED',
+        #{payloadHash}
+        )
+    </insert>
+
+    <insert id="insertStep">
+        INSERT INTO tightening_step (
+        run_id,
+        step_no,
+        name,
+        result,
+        torque_nm,
+        angle_deg,
+        time_sec
+        )
+        VALUES (
+        #{eventId},
+        #{step.stepNo},
+        #{step.name},
+        #{step.result},
+        #{step.torqueNm},
+        #{step.angleDeg},
+        #{step.timeSec}
+        )
+    </insert>
+
+    <update id="updateLastSeen">
+        UPDATE machine
+        SET last_seen_at = CURRENT_TIMESTAMP(6)
+        WHERE id = #{machineId}
+    </update>
+
+</mapper>
