@@ -135,6 +135,44 @@ Authorization: Bearer {accessToken}
 }
 ```
 
+### 체결 결과 목록 (로그인 필요)
+
+| API | 하는 일 | 요청 | 응답 |
+|-----|---------|------|------|
+| `GET /api/v1/runs` | 체결 결과 목록 조회 | Query `machineId, productId, runId, position, result, spcStatus, mode, from, to, page, size` | 200 `{items, page, size, total}` |
+
+- 생산·품질 담당자 모두 사용자 JWT(`Authorization: Bearer {accessToken}`)로 조회합니다. 미인증 요청은 401이며 설비 API Key로 대신할 수 없습니다.
+- `machineId=M01`이면 M01 결과만 조회합니다. 생략하면 전체 설비를 조회합니다. `productId`와 `runId`는 정확히 일치하는 값으로 검색합니다.
+- `mode` 기본값은 `PRODUCTION`입니다. 시험 가동 결과는 `mode=TEST`로 별도 조회합니다.
+- `position`은 `L`/`R`, `result`는 `OK`/`NOK`, `spcStatus`는 `NORMAL`/`ABNORMAL`/`NOT_EVALUATED`입니다. 잘못된 값은 400 `INVALID_INPUT`입니다.
+- 기간은 체결 종료 시각(`endedAt`) 기준 `[from, to)`입니다. ISO 8601 시각을 사용하며 URL에 직접 넣는 `+`는 `%2B`로 인코딩합니다(axios `params`는 자동 처리).
+- 정렬은 `endedAt DESC, runId DESC`입니다. `page`는 0부터, `size` 기본값은 20이고 최대 100입니다. 음수 page는 0, 0 이하 size는 20으로 처리합니다.
+- `total`은 페이지 크기와 관계없이 검색 조건에 맞는 전체 결과 수입니다. 결과가 없으면 `items: []`, `total: 0`입니다.
+- 각 항목은 `{runId, machineId, productId, sequence, position, mode, testSessionId, startedAt, endedAt, receivedAt, result, finalTorqueNm, finalAngleDeg, totalTimeSec, spcStatus}`입니다. `runId`는 수집 시 보낸 `eventId`이며, `testSessionId`는 문자열 또는 `null`입니다.
+- 측정값은 숫자 또는 `null`입니다. 결측값을 0으로 바꾸지 않습니다. SPC 상태는 DB의 저장값을 반환하며, 현재 수집 API로 저장한 결과는 `NOT_EVALUATED`입니다.
+- 조회는 데이터를 저장하거나 변경하지 않습니다. DB 저장은 설비의 `POST /api/v1/ingest/runs`가 담당합니다.
+
+M01의 최신 20건 조회:
+
+```http
+GET /api/v1/runs?machineId=M01&page=0&size=20
+Authorization: Bearer {accessToken}
+```
+
+프론트 호출 예시 (로그인 응답의 `accessToken` 사용):
+
+```javascript
+const { data } = await axios.get('/api/v1/runs', {
+  params: { machineId: 'M01', page: 0, size: 20 },
+  headers: { Authorization: `Bearer ${accessToken}` }
+});
+// data.items를 화면 목록으로 표시하고 data.total로 페이지 수를 계산합니다.
+```
+
+화면 갱신 시 같은 조건으로 다시 조회해 최신 페이지를 교체합니다. 새 결과가 추가되면 페이지 위치가 달라질 수 있으므로 폴링 결과를 기존 목록에 그대로 누적하지 않습니다. 프론트 개발 서버가 다른 포트라면 `/api` 요청을 백엔드로 전달하는 개발 프록시 설정이 필요합니다.
+
+자동 테스트 및 로컬 M01 조회 결과: [체결 결과 조회 API 검증](docs/run-query-test.md).
+
 ### 이상 대응 (로그인 필요)
 
 | API                                    | 하는 일             | 요청                                                              | 응답                                                                                     |
