@@ -24,6 +24,8 @@ import java.util.List;
 @RequiredArgsConstructor
 public class IncidentService {
 
+    private static final String RUNNING = "RUNNING";
+
     private final IncidentMapper incidentMapper;
     private final ResponseMapper responseMapper;
     private final AnalysisMapper analysisMapper;
@@ -74,6 +76,24 @@ public class IncidentService {
         return IncidentResponse.from(findIncident(id));
     }
 
+    // 이상 경보에도 생산을 계속하기로 한 판단과 근거를 남긴다. 제품 보류는 그대로 둔다
+    @Transactional
+    public IncidentResponse continueProduction(Long id, Long memberId, ContinueProductionRequest request) {
+        Incident incident = findIncident(id);
+        if (incident.getStatus() == IncidentStatus.CLOSED) {
+            throw new BusinessException(ErrorCode.STATE_CONFLICT, "이미 종료된 대응 건입니다.");
+        }
+        if (!isMachineRunning(incident)) {
+            throw new BusinessException(ErrorCode.STATE_CONFLICT, "설비가 가동 중일 때만 생산 지속을 판단할 수 있습니다.");
+        }
+        if (incident.getVersion() != request.version()
+                || incidentMapper.increaseVersion(id, request.version()) == 0) {
+            throw new BusinessException(ErrorCode.VERSION_CONFLICT);
+        }
+        incidentMapper.insertDecision(id, memberId, request.reason());
+        return IncidentResponse.from(findIncident(id));
+    }
+
     // 기간을 비우면 대응 건의 최초 경보 시각부터 종료 시각(끝나지 않았으면 지금)까지
     @Transactional(readOnly = true)
     public ListResponse<IncidentDetailResponse.RunItem> getRelatedRuns(Long id, RelatedRunCondition cond, PageQuery page) {
@@ -94,6 +114,10 @@ public class IncidentService {
                 .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "대응 건을 찾을 수 없습니다."));
     }
 
+    private boolean isMachineRunning(Incident incident) {
+        return RUNNING.equals(incidentMapper.findMachineState(incident.getMachineId()));
+    }
+
     // 화면 버튼 표시용. 실제 요청이 오면 각 API 가 다시 검사
     private List<IncidentAction> allowedActions(Incident incident, Long memberId, Role role) {
         List<IncidentAction> actions = new ArrayList<>();
@@ -103,6 +127,9 @@ public class IncidentService {
             }
             if (incident.getStatus() != IncidentStatus.CLOSED) {
                 actions.add(IncidentAction.LINK_PRODUCTS);
+                if (isMachineRunning(incident)) {
+                    actions.add(IncidentAction.CONTINUE_PRODUCTION);
+                }
             }
             return actions;
         }

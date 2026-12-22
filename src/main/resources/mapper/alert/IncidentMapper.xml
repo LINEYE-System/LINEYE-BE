@@ -108,6 +108,17 @@
         AND status &lt;&gt; 'CLOSED'
     </update>
 
+    <!-- 설비가 마지막으로 보고한 가동 상태 -->
+    <select id="findMachineState" resultType="string">
+        SELECT reported_state FROM machine WHERE id = #{machineId}
+    </select>
+
+    <!-- A40 생산 지속 판단 기록. 판단 시각(decided_at)은 DB 기본값 -->
+    <insert id="insertDecision">
+        INSERT INTO production_decision (incident_id, actor_id, reason)
+        VALUES (#{incidentId}, #{actorId}, #{reason})
+    </insert>
+
     <!-- A11 관련 작업: 같은 설비, 정규 생산(TEST 제외), 체결 종료 시각 [from, to) -->
     <sql id="relatedRunWhere">
         WHERE r.machine_id = #{machineId}

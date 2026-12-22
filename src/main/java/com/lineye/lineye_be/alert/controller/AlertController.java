@@ -40,6 +40,15 @@ public class AlertController {
         return incidentService.claim(id, Long.valueOf(jwt.getSubject()), request.version());
     }
 
+    // 품질 담당자만. 설비가 실제 가동 중일 때만 기록할 수 있다
+    @PostMapping("/{id}/continue-production")
+    @PreAuthorize("hasRole('QUALITY')")
+    public IncidentResponse continueProduction(@PathVariable Long id,
+                                               @Valid @RequestBody ContinueProductionRequest request,
+                                               @AuthenticationPrincipal Jwt jwt) {
+        return incidentService.continueProduction(id, Long.valueOf(jwt.getSubject()), request);
+    }
+
     // 영향 가능성이 있는 작업 후보(불량 확정이 아님). 생산·품질 모두 조회
     @GetMapping("/{id}/related-runs")
     public ListResponse<IncidentDetailResponse.RunItem> getRelatedRuns(@PathVariable Long id,
