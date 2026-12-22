@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.lineye.lineye_be.tightening.mapper.RunMapper">
+
+    <sql id="searchWhere">
+        WHERE r.mode = #{cond.mode}
+        <if test="cond.machineId != null">AND r.machine_id = #{cond.machineId}</if>
+        <if test="cond.productId != null">AND r.product_id = #{cond.productId}</if>
+        <if test="cond.runId != null">AND r.event_id = #{cond.runId}</if>
+        <if test="cond.position != null">AND r.position = #{cond.position}</if>
+        <if test="cond.result != null">AND r.result = #{cond.result}</if>
+        <if test="cond.spcStatus != null">AND r.spc_status = #{cond.spcStatus}</if>
+        <if test="cond.from != null">AND r.ended_at &gt;= #{cond.from}</if>
+        <if test="cond.to != null">AND r.ended_at &lt; #{cond.to}</if>
+    </sql>
+
+    <select id="search" resultType="com.lineye.lineye_be.tightening.dto.RunResponse">
+        SELECT r.event_id AS run_id,
+               r.machine_id,
+               r.product_id,
+               r.sequence,
+               r.position,
+               r.mode,
+               CAST(r.test_session_id AS CHAR) AS test_session_id,
+               r.started_at,
+               r.ended_at,
+               r.received_at,
+               r.result,
+               r.final_torque_nm,
+               r.final_angle_deg,
+               r.total_time_sec,
+               r.spc_status
+        FROM tightening_run r
+        <include refid="searchWhere"/>
+        ORDER BY r.ended_at DESC, r.event_id DESC
+        LIMIT #{limit} OFFSET #{offset}
+    </select>
+
+    <select id="count" resultType="long">
+        SELECT COUNT(*)
+        FROM tightening_run r
+        <include refid="searchWhere"/>
+    </select>
+
+</mapper>
