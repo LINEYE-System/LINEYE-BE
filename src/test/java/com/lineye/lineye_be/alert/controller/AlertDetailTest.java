@@ -155,6 +155,27 @@ class AlertDetailTest {
     }
 
     @Test
+    void 생산_지속_판단_이력과_종료_정보가_보인다() throws Exception {
+        Long id = insertIncident("M06", "CLOSED", producer.getId());
+        jdbcTemplate.update("""
+                UPDATE incident SET closed_at = '2026-12-18 12:00:00+09:00', closed_by = ?, close_reason = '조치 완료'
+                WHERE id = ?""", producer.getId(), id);
+        // 늦게 판단한 것을 먼저 넣어도 판단 시각 순서로 나온다
+        insertDecision(id, "두 번째 판단", "2026-12-18 11:00:00+09:00");
+        insertDecision(id, "첫 번째 판단", "2026-12-18 10:00:00+09:00");
+
+        mockMvc.perform(get("/api/v1/alerts/{id}", id).header(HttpHeaders.AUTHORIZATION, "Bearer " + qualityToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.incident.closedBy").value(String.valueOf(producer.getId())))
+                .andExpect(jsonPath("$.incident.closedByName").value("상세테스트"))
+                .andExpect(jsonPath("$.incident.closeReason").value("조치 완료"))
+                .andExpect(jsonPath("$.productionDecisions.length()").value(2))
+                .andExpect(jsonPath("$.productionDecisions[0].reason").value("첫 번째 판단"))
+                .andExpect(jsonPath("$.productionDecisions[0].actorName").value("상세테스트"))
+                .andExpect(jsonPath("$.productionDecisions[1].reason").value("두 번째 판단"));
+    }
+
+    @Test
     void 없는_대응_건이면_404로_응답한다() throws Exception {
         mockMvc.perform(get("/api/v1/alerts/{id}", 999999).header(HttpHeaders.AUTHORIZATION, "Bearer " + producerToken))
                 .andExpect(status().isNotFound())
@@ -186,6 +207,12 @@ class AlertDetailTest {
                                                  context_snapshot, status, response, created_at)
                         VALUES ('M05', ?, ?, 'L', 50, '원인은?', JSON_OBJECT(), ?, ?, ?)""",
                 incidentId, producer.getId(), status, response, createdAt);
+    }
+
+    private void insertDecision(Long incidentId, String reason, String decidedAt) {
+        jdbcTemplate.update("""
+                INSERT INTO production_decision (incident_id, actor_id, reason, decided_at)
+                VALUES (?, ?, ?, ?)""", incidentId, producer.getId(), reason, decidedAt);
     }
 
     // 제품 → 체결 작업 → 경보 순서로 넣고 작업 id를 돌려준다 (metrics는 SQL 식 그대로 넣음)
