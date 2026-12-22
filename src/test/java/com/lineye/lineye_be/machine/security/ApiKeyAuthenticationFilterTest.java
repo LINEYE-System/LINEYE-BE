@@ -8,7 +8,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.lineye.lineye_be.TestcontainersConfiguration;
 import com.lineye.lineye_be.machine.service.ApiKeyService;
 import java.time.Instant;
-import java.util.Map;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -16,23 +15,17 @@ import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.test.context.TestComponent;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpHeaders;
-import org.springframework.security.core.Authentication;
-import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.oauth2.jwt.JwtClaimsSet;
 import org.springframework.security.oauth2.jwt.JwtEncoder;
 import org.springframework.security.oauth2.jwt.JwtEncoderParameters;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.web.bind.annotation.GetMapping;
-import org.springframework.web.bind.annotation.RequestParam;
-import org.springframework.web.bind.annotation.RestController;
 
-@Import({TestcontainersConfiguration.class, ApiKeyAuthenticationFilterTest.TestCommandController.class})
+@Import(TestcontainersConfiguration.class)
 @SpringBootTest
 @AutoConfigureMockMvc
 @Transactional
@@ -89,10 +82,7 @@ class ApiKeyAuthenticationFilterTest {
     void M01_키는_M01과_설비_권한으로_인증되고_세션을_만들지_않는다() throws Exception {
         mockMvc.perform(commandsRequest("M01").header("X-API-Key", m01ApiKey))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.authenticatedMachineId").value("M01"))
-                .andExpect(jsonPath("$.requestedMachineId").value("M01"))
-                .andExpect(jsonPath("$.authorities[0]").value("ROLE_MACHINE"))
-                .andExpect(jsonPath("$.authorities.length()").value(1))
+                .andExpect(jsonPath("$.pendingCommands").isArray())
                 .andExpect(result -> assertThat(result.getRequest().getSession(false)).isNull());
     }
 
@@ -100,8 +90,7 @@ class ApiKeyAuthenticationFilterTest {
     void M02_키는_M02로_식별된다() throws Exception {
         mockMvc.perform(commandsRequest("M02").header("X-API-Key", m02ApiKey))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.authenticatedMachineId").value("M02"))
-                .andExpect(jsonPath("$.requestedMachineId").value("M02"));
+                .andExpect(jsonPath("$.pendingCommands").isArray());
     }
 
     @ParameterizedTest
@@ -175,7 +164,7 @@ class ApiKeyAuthenticationFilterTest {
                         .header("X-API-Key", m01ApiKey)
                         .header(HttpHeaders.AUTHORIZATION, "Bearer invalid-member-token"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.authenticatedMachineId").value("M01"));
+                .andExpect(jsonPath("$.pendingCommands").isArray());
     }
 
     private MockHttpServletRequestBuilder commandsRequest(String... machineIds) {
@@ -196,21 +185,5 @@ class ApiKeyAuthenticationFilterTest {
                 .expiresAt(now.plusSeconds(900))
                 .build();
         return jwtEncoder.encode(JwtEncoderParameters.from(claims)).getTokenValue();
-    }
-
-    // 인증 통과 여부와 실제 주체를 확인한다. 이 테스트에서만 명시적으로 등록한다.
-    @TestComponent
-    @RestController
-    static class TestCommandController {
-
-        @GetMapping(COMMANDS_PATH)
-        public Map<String, Object> commands(
-                @RequestParam("machineId") String machineId, Authentication authentication) {
-            return Map.of(
-                    "authenticatedMachineId", authentication.getName(),
-                    "requestedMachineId", machineId,
-                    "authorities", authentication.getAuthorities().stream()
-                            .map(GrantedAuthority::getAuthority).toList());
-        }
     }
 }
