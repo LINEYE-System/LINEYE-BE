@@ -39,6 +39,12 @@ public interface IncidentMapper {
     void insertDecision(@Param("incidentId") Long incidentId, @Param("actorId") Long actorId,
                         @Param("reason") String reason);
 
+    boolean hasCloseGround(Long id);
+
+    long countHeldProducts(Long incidentId);
+
+    int close(@Param("incident") Incident incident, @Param("memberId") Long memberId, @Param("reason") String reason);
+
     List<RunSummary> findRelatedRuns(@Param("machineId") String machineId, @Param("from") OffsetDateTime from,
                                      @Param("to") OffsetDateTime to, @Param("limit") int limit, @Param("offset") int offset);
 

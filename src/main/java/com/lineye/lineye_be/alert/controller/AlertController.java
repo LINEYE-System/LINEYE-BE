@@ -49,6 +49,14 @@ public class AlertController {
         return incidentService.continueProduction(id, Long.valueOf(jwt.getSubject()), request);
     }
 
+    // 품질 담당자만. 종료 조건이 하나라도 남으면 409
+    @PostMapping("/{id}/close")
+    @PreAuthorize("hasRole('QUALITY')")
+    public IncidentResponse close(@PathVariable Long id, @Valid @RequestBody CloseRequest request,
+                                  @AuthenticationPrincipal Jwt jwt) {
+        return incidentService.close(id, Long.valueOf(jwt.getSubject()), request);
+    }
+
     // 영향 가능성이 있는 작업 후보(불량 확정이 아님). 생산·품질 모두 조회
     @GetMapping("/{id}/related-runs")
     public ListResponse<IncidentDetailResponse.RunItem> getRelatedRuns(@PathVariable Long id,

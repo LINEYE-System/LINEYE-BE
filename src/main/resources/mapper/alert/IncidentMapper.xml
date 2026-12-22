@@ -99,8 +99,7 @@
         AND status = 'SUBMITTED'
     </update>
 
-    <!-- A42 영향 제품 연결: 상태는 그대로, 사람이 바꾼 것이라 version만 올린다. 종료됐거나 version이 다르면 0행 -->
-    <update id="increaseVersion">
+    <!-- A42 영향 제품 연결, A40 생산 지속 판단: 상태는 그대로, 사람이 바꾼 것이라 version만 올린다. 종료됐거나 version이 다르면 0행 -->    <update id="increaseVersion">
         UPDATE incident
         SET version = version + 1
         WHERE id = #{id}
@@ -118,6 +117,39 @@
         INSERT INTO production_decision (incident_id, actor_id, reason)
         VALUES (#{incidentId}, #{actorId}, #{reason})
     </insert>
+
+    <!-- A10 종료 근거: 시험 가동 통과(설비 복귀 검토) 또는 생산 지속 판단. 마지막 경보보다 나중 것만 인정한다 -->
+    <select id="hasCloseGround" resultType="boolean">
+        SELECT EXISTS (SELECT 1 FROM test_session t
+        WHERE t.incident_id = i.id AND t.status = 'PASSED' AND t.ended_at &gt; i.last_at)
+        OR EXISTS (SELECT 1 FROM production_decision d
+        WHERE d.incident_id = i.id AND d.decided_at &gt; i.last_at)
+        FROM incident i
+        WHERE i.id = #{id}
+    </select>
+
+    <!-- 연결된 제품 중 아직 보류(HOLD)인 수 -->
+    <select id="countHeldProducts" resultType="long">
+        SELECT COUNT(*)
+        FROM incident_product ip
+        JOIN product p ON p.id = ip.product_id
+        WHERE ip.incident_id = #{incidentId}
+        AND p.status = 'HOLD'
+    </select>
+
+    <!-- A10 종료. 조건을 확인한 뒤 누가 바꿨거나(version) 새 경보가 붙었으면(last_at) 0행 -->
+    <update id="close">
+        UPDATE incident
+        SET status = 'CLOSED',
+        closed_at = CURRENT_TIMESTAMP(6),
+        closed_by = #{memberId},
+        close_reason = #{reason},
+        version = version + 1
+        WHERE id = #{incident.id}
+        AND status = 'REVIEWED'
+        AND version = #{incident.version}
+        AND last_at = #{incident.lastAt}
+    </update>
 
     <!-- A11 관련 작업: 같은 설비, 정규 생산(TEST 제외), 체결 종료 시각 [from, to) -->
     <sql id="relatedRunWhere">
