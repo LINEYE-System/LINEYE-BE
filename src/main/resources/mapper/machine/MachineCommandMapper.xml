@@ -1,0 +1,104 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+
+<mapper namespace="com.lineye.lineye_be.machine.mapper.MachineCommandMapper">
+
+    <select id="lockMachine"
+            resultType="com.lineye.lineye_be.machine.dto.MachineControlState">
+
+        SELECT id,
+        reported_state,
+        version
+        FROM machine
+        WHERE id = #{machineId}
+        FOR UPDATE
+
+    </select>
+
+    <insert id="insertCommand"
+            useGeneratedKeys="true"
+            keyProperty="id"
+            keyColumn="id">
+
+        INSERT INTO machine_command (
+        machine_id,
+        requested_by,
+        command,
+        status,
+        reason,
+        requested_version
+        )
+        VALUES (
+        #{machineId},
+        #{requestedBy},
+        #{command},
+        'PENDING',
+        #{reason},
+        #{requestedVersion}
+        )
+
+    </insert>
+
+    <select id="findPendingCommands"
+            resultType="com.lineye.lineye_be.machine.dto.PendingCommand">
+
+        SELECT CAST(id AS CHAR) AS command_id,
+        command
+        FROM machine_command
+        WHERE machine_id = #{machineId}
+        AND status = 'PENDING'
+        ORDER BY requested_at, id
+
+    </select>
+
+    <select id="findCommandForUpdate"
+            resultType="com.lineye.lineye_be.machine.dto.MachineCommand">
+
+        SELECT id,
+        machine_id,
+        command,
+        status,
+        ack_hash
+        FROM machine_command
+        WHERE id = #{commandId}
+        FOR UPDATE
+
+    </select>
+
+    <update id="completeCommand">
+
+        UPDATE machine_command
+        SET status = #{ack.status},
+        ack_at = CURRENT_TIMESTAMP(6),
+        reported_state = #{ack.reportedState},
+        failure_reason = #{ack.reason},
+        ack_hash = #{ackHash}
+        WHERE id = #{commandId}
+        AND status = 'PENDING'
+
+    </update>
+
+    <update id="updateMachineState">
+
+        UPDATE machine
+        SET reported_state = #{reportedState},
+        reported_at = #{reportedAt},
+        version = version + 1
+        WHERE id = #{machineId}
+        AND (
+        reported_at IS NULL
+        OR reported_at &lt;= #{reportedAt}
+        )
+
+    </update>
+
+    <update id="updateLastSeen">
+
+        UPDATE machine
+        SET last_seen_at = CURRENT_TIMESTAMP(6)
+        WHERE id = #{machineId}
+
+    </update>
+
+</mapper>
