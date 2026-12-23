@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+
+<mapper namespace="com.lineye.lineye_be.spc.mapper.SpcMapper">
+
+    <select id="findLatestBaselines"
+            resultType="com.lineye.lineye_be.spc.dto.SpcBaseline">
+
+        SELECT b.id,
+               b.metric,
+               b.i_lcl,
+               b.i_ucl,
+               b.mr_ucl
+        FROM spc_baseline b
+        WHERE b.program_key = #{programKey}
+          AND b.position = #{position}
+          AND b.version = (
+              SELECT MAX(v.version)
+              FROM spc_baseline v
+              WHERE v.program_key = b.program_key
+                AND v.position = b.position
+                AND v.metric = b.metric
+          )
+
+    </select>
+
+    <!-- L/R 체결이 번갈아 생성되므로 같은 위치의 바로 앞 작업은 sequence - 2다. -->
+    <select id="findPreviousValues"
+            resultType="com.lineye.lineye_be.spc.dto.PreviousSpcValue">
+
+        SELECT e.metric,
+               e.baseline_id,
+               e.value
+        FROM tightening_run r
+        JOIN spc_evaluation e
+          ON e.run_id = r.event_id
+        WHERE r.machine_id = #{request.machineId}
+          AND r.program_key = #{programKey}
+          AND r.position = #{request.position}
+          AND r.mode = #{request.mode}
+          AND r.test_session_id &lt;=> #{request.testSessionId}
+          AND r.sequence = #{request.sequence} - 2
+
+    </select>
+
+</mapper>
