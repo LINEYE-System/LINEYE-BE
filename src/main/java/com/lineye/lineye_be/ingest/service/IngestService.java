@@ -6,6 +6,8 @@ import com.lineye.lineye_be.global.error.ErrorCode;
 import com.lineye.lineye_be.ingest.dto.*;
 import com.lineye.lineye_be.ingest.mapper.IngestMapper;
 import com.lineye.lineye_be.machine.service.ApiKeyService;
+import com.lineye.lineye_be.machine.dto.TestSession;
+import com.lineye.lineye_be.machine.service.TestSessionService;
 import com.lineye.lineye_be.product.service.ProductQualityService;
 import com.lineye.lineye_be.spc.dto.SpcEvaluationResult;
 import com.lineye.lineye_be.spc.service.SpcService;
@@ -29,6 +31,7 @@ public class IngestService {
     private final SpcService spcService;
     private final RunAlertService runAlertService;
     private final ProductQualityService productQualityService;
+    private final TestSessionService testSessionService;
 
     @Transactional
     public boolean ingest(
@@ -74,7 +77,9 @@ public class IngestService {
             return false;
         }
 
-        validateTestSession(request);
+        TestSession testSession = "TEST".equals(request.mode())
+                ? testSessionService.validateRun(request.machineId(), request.testSessionId())
+                : null;
 
         try {
 
@@ -105,6 +110,10 @@ public class IngestService {
 
             runAlertService.createAlerts(request, spcResult);
             productQualityService.evaluate(request);
+
+            if (testSession != null) {
+                testSessionService.recordRun(testSession);
+            }
 
             ingestMapper.updateLastSeen(request.machineId());
 
@@ -174,19 +183,4 @@ public class IngestService {
         }
     }
 
-    private void validateTestSession(
-            TighteningRunRequest request
-    ) {
-        if ("TEST".equals(request.mode())
-                && !ingestMapper.existsTestSession(
-                request.testSessionId(),
-                request.machineId()
-        )) {
-
-            throw BusinessException.invalidField(
-                    "testSessionId",
-                    "해당 설비의 시험 세션을 찾을 수 없습니다."
-            );
-        }
-    }
 }

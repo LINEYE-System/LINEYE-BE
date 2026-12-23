@@ -22,11 +22,6 @@ public interface IngestMapper {
             @Param("productId") String productId
     );
 
-    boolean existsTestSession(
-            @Param("testSessionId") Long testSessionId,
-            @Param("machineId") String machineId
-    );
-
     void insertProduct(
             @Param("request") TighteningRunRequest request
     );

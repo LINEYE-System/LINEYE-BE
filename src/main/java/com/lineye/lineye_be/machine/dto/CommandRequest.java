@@ -5,7 +5,7 @@ import jakarta.validation.constraints.*;
 public record CommandRequest(
 
         @NotBlank
-        @Pattern(regexp = "START|STOP")
+        @Pattern(regexp = "START|STOP|TEST")
         String command,
 
         @NotBlank
@@ -13,6 +13,9 @@ public record CommandRequest(
 
         @NotNull
         @PositiveOrZero
-        Integer version
+        Integer version,
+
+        @Positive
+        Integer targetCount
 ) {
 }

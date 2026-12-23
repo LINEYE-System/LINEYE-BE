@@ -1,0 +1,64 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.lineye.lineye_be.machine.mapper.TestSessionMapper">
+
+    <sql id="sessionColumns">
+        id, machine_id, incident_id, requested_by, status, target_count, started_at, ended_at, stop_confirmed
+    </sql>
+
+    <select id="findOpenIncident" resultType="com.lineye.lineye_be.alert.dto.Incident">
+        SELECT id, machine_id, status, last_at
+        FROM incident
+        WHERE machine_id = #{machineId} AND status &lt;&gt; 'CLOSED'
+        FOR UPDATE
+    </select>
+
+    <select id="findActiveSession" resultType="com.lineye.lineye_be.machine.dto.TestSession">
+        SELECT <include refid="sessionColumns"/>
+        FROM test_session
+        WHERE machine_id = #{machineId} AND status IN ('PENDING', 'RUNNING')
+        ORDER BY id DESC LIMIT 1
+    </select>
+
+    <select id="findLatestSession" resultType="com.lineye.lineye_be.machine.dto.TestSession">
+        SELECT <include refid="sessionColumns"/>
+        FROM test_session
+        WHERE incident_id = #{incidentId}
+        ORDER BY id DESC LIMIT 1
+    </select>
+
+    <select id="findById" resultType="com.lineye.lineye_be.machine.dto.TestSession">
+        SELECT <include refid="sessionColumns"/>
+        FROM test_session
+        WHERE id = #{sessionId} AND machine_id = #{machineId}
+        FOR UPDATE
+    </select>
+
+    <insert id="insertSession" useGeneratedKeys="true" keyProperty="id" keyColumn="id">
+        INSERT INTO test_session (machine_id, incident_id, requested_by, target_count)
+        VALUES (#{machineId}, #{incidentId}, #{requestedBy}, #{targetCount})
+    </insert>
+
+    <update id="startSession">
+        UPDATE test_session
+        SET status = 'RUNNING', started_at = #{startedAt}
+        WHERE id = #{sessionId} AND status = 'PENDING'
+    </update>
+
+    <select id="summarize" resultType="com.lineye.lineye_be.machine.dto.TestRunSummary">
+        SELECT COUNT(*) AS completed_count,
+               COALESCE(SUM(result = 'OK'), 0) AS ok_count,
+               COALESCE(SUM(spc_status = 'ABNORMAL'), 0) AS spc_abnormal_count,
+               COALESCE(SUM(spc_status = 'NOT_EVALUATED'), 0) AS unevaluated_count,
+               MAX(ended_at) AS last_ended_at
+        FROM tightening_run
+        WHERE test_session_id = #{sessionId} AND mode = 'TEST'
+    </select>
+
+    <update id="finishSession">
+        UPDATE test_session
+        SET status = #{status}, ended_at = #{endedAt}, stop_confirmed = #{stopConfirmed}, checks = #{checks}
+        WHERE id = #{sessionId} AND status IN ('PENDING', 'RUNNING')
+    </update>
+</mapper>

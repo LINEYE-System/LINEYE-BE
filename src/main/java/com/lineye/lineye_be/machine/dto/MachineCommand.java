@@ -9,6 +9,8 @@ public class MachineCommand {
 
     private Long id;
     private String machineId;
+    private Long incidentId;
+    private Long testSessionId;
     private Long requestedBy;
     private String command;
     private String status;
