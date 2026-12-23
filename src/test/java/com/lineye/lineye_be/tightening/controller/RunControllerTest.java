@@ -34,6 +34,7 @@ import java.util.List;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.contains;
 import static org.hamcrest.Matchers.nullValue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -307,6 +308,241 @@ class RunControllerTest {
         String apiKey = apiKeyService.registerKey("M01");
         mockMvc.perform(get("/api/v1/runs").header("X-API-Key", apiKey))
                 .andExpect(status().isUnauthorized());
+    }
+
+    @ParameterizedTest
+    @EnumSource(Role.class)
+    void A06은_생산과_품질_담당자에게_체결_기본_정보를_반환한다(Role role) throws Exception {
+        String id = insertRun("M01", 1, "L", AT);
+        String token = role == Role.QUALITY ? qualityToken : createToken(role);
+
+        String body = detail(id, token)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.run.runId").value(id))
+                .andExpect(jsonPath("$.run.machineId").value("M01"))
+                .andExpect(jsonPath("$.run.productId").value("P-" + id))
+                .andExpect(jsonPath("$.run.sequence").value(1))
+                .andExpect(jsonPath("$.run.position").value("L"))
+                .andExpect(jsonPath("$.run.mode").value("PRODUCTION"))
+                .andExpect(jsonPath("$.run.testSessionId").value(nullValue()))
+                .andExpect(jsonPath("$.run.result").value("OK"))
+                .andExpect(jsonPath("$.run.spcStatus").value("NOT_EVALUATED"))
+                .andExpect(jsonPath("$.run.finalTorqueNm").value(1.406))
+                .andExpect(jsonPath("$.run.finalAngleDeg").value(110))
+                .andExpect(jsonPath("$.run.totalTimeSec").value(2))
+                .andExpect(jsonPath("$.run.startedAt").isString())
+                .andExpect(jsonPath("$.run.endedAt").isString())
+                .andExpect(jsonPath("$.run.receivedAt").isString())
+                .andExpect(jsonPath("$.run.payloadHash").doesNotExist())
+                .andExpect(jsonPath("$.steps").isArray())
+                .andExpect(jsonPath("$.steps").isEmpty())
+                .andExpect(jsonPath("$.evaluations").isArray())
+                .andExpect(jsonPath("$.evaluations").isEmpty())
+                .andExpect(jsonPath("$.alerts").isArray())
+                .andExpect(jsonPath("$.alerts").isEmpty())
+                .andReturn().getResponse().getContentAsString();
+
+        var response = jsonMapper.readTree(body);
+        assertThat(response.size()).isEqualTo(4);
+        assertThat(OffsetDateTime.parse(response.get("run").get("endedAt").asString()).toInstant())
+                .isEqualTo(OffsetDateTime.parse(AT).toInstant());
+
+        String listBody = search("runId", id)
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        assertThat(response.get("run")).isEqualTo(jsonMapper.readTree(listBody).get("items").get(0));
+    }
+
+    @Test
+    void A06은_수집한_체결_단계들을_순서대로_반환하고_결측값을_유지한다() throws Exception {
+        String otherId = insertRun("M02", 1, "R", AT);
+        jdbcTemplate.update("""
+                INSERT INTO tightening_step (run_id, step_no, name, result, torque_nm)
+                VALUES (?, 1, '다른 작업 단계', 'OK', 9.99)
+                """, otherId);
+
+        String apiKey = apiKeyService.registerKey("M01");
+        String id = UUID.randomUUID().toString();
+        OffsetDateTime endedAt = OffsetDateTime.parse(AT);
+        TighteningRunRequest request = new TighteningRunRequest(
+                id, "M01", "P-" + id, 42L, "R", "PRODUCTION", null,
+                endedAt.minusSeconds(2), endedAt, "NOK", null, null, null,
+                List.of(
+                        new StepRequest(4, "Tightening", "NOK", null, null, null),
+                        new StepRequest(2, "Thread forming", "OK", new BigDecimal("0.50"),
+                                new BigDecimal("1401.5"), new BigDecimal("0.78")),
+                        new StepRequest(1, "Finding", "OK", new BigDecimal("0.13"),
+                                new BigDecimal("101"), new BigDecimal("0.11")),
+                        new StepRequest(3, "Pre-tightening", "OK", new BigDecimal("0.72"),
+                                new BigDecimal("192"), new BigDecimal("0.21"))
+                ));
+
+        mockMvc.perform(post("/api/v1/ingest/runs")
+                        .header("X-API-Key", apiKey)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(jsonMapper.writeValueAsString(request)))
+                .andExpect(status().isCreated());
+
+        detail(id, qualityToken)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.run.runId").value(id))
+                .andExpect(jsonPath("$.run.result").value("NOK"))
+                .andExpect(jsonPath("$.run.finalTorqueNm").value(nullValue()))
+                .andExpect(jsonPath("$.run.finalAngleDeg").value(nullValue()))
+                .andExpect(jsonPath("$.run.totalTimeSec").value(nullValue()))
+                .andExpect(jsonPath("$.steps.length()").value(4))
+                .andExpect(jsonPath("$.steps[*].stepNo").value(contains(1, 2, 3, 4)))
+                .andExpect(jsonPath("$.steps[0].name").value("Finding"))
+                .andExpect(jsonPath("$.steps[0].result").value("OK"))
+                .andExpect(jsonPath("$.steps[0].torqueNm").value(0.13))
+                .andExpect(jsonPath("$.steps[0].angleDeg").value(101))
+                .andExpect(jsonPath("$.steps[0].timeSec").value(0.11))
+                .andExpect(jsonPath("$.steps[1].name").value("Thread forming"))
+                .andExpect(jsonPath("$.steps[2].name").value("Pre-tightening"))
+                .andExpect(jsonPath("$.steps[3].name").value("Tightening"))
+                .andExpect(jsonPath("$.steps[3].result").value("NOK"))
+                .andExpect(jsonPath("$.steps[3].torqueNm").value(nullValue()))
+                .andExpect(jsonPath("$.steps[3].angleDeg").value(nullValue()))
+                .andExpect(jsonPath("$.steps[3].timeSec").value(nullValue()))
+                .andExpect(jsonPath("$.evaluations").isEmpty())
+                .andExpect(jsonPath("$.alerts").isEmpty());
+
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM tightening_step WHERE run_id = ?", Long.class, id)).isEqualTo(4);
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT result FROM tightening_run WHERE event_id = ?", String.class, id)).isEqualTo("NOK");
+    }
+
+    @Test
+    void A06은_해당_작업의_SPC_평가와_관련_경보만_정해진_순서로_반환한다() throws Exception {
+        String id = insertRun("M01", 1, "L", AT);
+        String otherId = insertRun("M01", 2, "R", AT);
+        jdbcTemplate.update("""
+                UPDATE tightening_run
+                SET result = 'NOK', spc_status = 'ABNORMAL'
+                WHERE event_id = ?
+                """, id);
+
+        jdbcTemplate.update("""
+                INSERT INTO spc_baseline (program_key, position, metric, version,
+                    sample_count, center_line, mr_mean, i_ucl, i_lcl, mr_ucl, sample_manifest)
+                VALUES ('S04_STANDARD', 'L', 'FINAL_TORQUE', 1,
+                    10, 1.40, 0.01, 1.43, 1.37, 0.04, '[]')
+                """);
+        Long baselineId = jdbcTemplate.queryForObject("SELECT LAST_INSERT_ID()", Long.class);
+
+        jdbcTemplate.update("""
+                INSERT INTO spc_evaluation
+                    (run_id, metric, baseline_id, value, mr_value, i_signal, mr_signal, reason)
+                VALUES (?, 'TOTAL_TIME', NULL, NULL, NULL, 'NOT_EVALUATED', 'NOT_EVALUATED', '측정값 없음'),
+                       (?, 'FINAL_TORQUE', ?, 1.45, 0.05, 'ABNORMAL', 'ABNORMAL', '관리한계 초과'),
+                       (?, 'FINAL_ANGLE', NULL, 110, NULL, 'NORMAL', 'NOT_EVALUATED', NULL),
+                       (?, 'FINAL_TORQUE', NULL, 1.406, NULL, 'NORMAL', 'NOT_EVALUATED', NULL)
+                """, id, id, baselineId, id, otherId);
+
+        OffsetDateTime occurredAt = OffsetDateTime.parse(AT);
+        jdbcTemplate.update("""
+                INSERT INTO incident (machine_id, first_at, last_at)
+                VALUES ('M01', ?, ?)
+                """, occurredAt, occurredAt.plusSeconds(1));
+        Long incidentId = jdbcTemplate.queryForObject("SELECT LAST_INSERT_ID()", Long.class);
+
+        jdbcTemplate.update("""
+                INSERT INTO alert (incident_id, run_id, type, metrics, occurred_at)
+                VALUES (?, ?, 'SPC', JSON_ARRAY('TOTAL_TIME', 'FINAL_TORQUE'), ?)
+                """, incidentId, id, occurredAt.plusSeconds(1));
+        Long spcAlertId = jdbcTemplate.queryForObject("SELECT LAST_INSERT_ID()", Long.class);
+
+        jdbcTemplate.update("""
+                INSERT INTO alert (incident_id, run_id, type, metrics, occurred_at)
+                VALUES (?, ?, 'NOK', JSON_ARRAY(), ?)
+                """, incidentId, id, occurredAt);
+        Long nokAlertId = jdbcTemplate.queryForObject("SELECT LAST_INSERT_ID()", Long.class);
+
+        jdbcTemplate.update("""
+                INSERT INTO alert (incident_id, run_id, type, metrics, occurred_at)
+                VALUES (?, ?, 'NOK', JSON_ARRAY(), ?)
+                """, incidentId, otherId, occurredAt);
+
+        String body = detail(id, qualityToken)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.run.spcStatus").value("ABNORMAL"))
+                .andExpect(jsonPath("$.evaluations.length()").value(3))
+                .andExpect(jsonPath("$.evaluations[*].metric").value(
+                        contains("FINAL_TORQUE", "FINAL_ANGLE", "TOTAL_TIME")))
+                .andExpect(jsonPath("$.evaluations[0].baselineId").value(baselineId.toString()))
+                .andExpect(jsonPath("$.evaluations[0].value").value(1.45))
+                .andExpect(jsonPath("$.evaluations[0].mrValue").value(0.05))
+                .andExpect(jsonPath("$.evaluations[0].iSignal").value("ABNORMAL"))
+                .andExpect(jsonPath("$.evaluations[0].mrSignal").value("ABNORMAL"))
+                .andExpect(jsonPath("$.evaluations[0].reason").value("관리한계 초과"))
+                .andExpect(jsonPath("$.evaluations[1].baselineId").value(nullValue()))
+                .andExpect(jsonPath("$.evaluations[1].value").value(110))
+                .andExpect(jsonPath("$.evaluations[1].mrValue").value(nullValue()))
+                .andExpect(jsonPath("$.evaluations[1].iSignal").value("NORMAL"))
+                .andExpect(jsonPath("$.evaluations[2].value").value(nullValue()))
+                .andExpect(jsonPath("$.evaluations[2].iSignal").value("NOT_EVALUATED"))
+                .andExpect(jsonPath("$.evaluations[2].reason").value("측정값 없음"))
+                .andExpect(jsonPath("$.alerts.length()").value(2))
+                .andExpect(jsonPath("$.alerts[0].id").value(nokAlertId.toString()))
+                .andExpect(jsonPath("$.alerts[0].incidentId").value(incidentId.toString()))
+                .andExpect(jsonPath("$.alerts[0].runId").value(id))
+                .andExpect(jsonPath("$.alerts[0].type").value("NOK"))
+                .andExpect(jsonPath("$.alerts[0].metrics").isArray())
+                .andExpect(jsonPath("$.alerts[0].metrics").isEmpty())
+                .andExpect(jsonPath("$.alerts[1].id").value(spcAlertId.toString()))
+                .andExpect(jsonPath("$.alerts[1].incidentId").value(incidentId.toString()))
+                .andExpect(jsonPath("$.alerts[1].runId").value(id))
+                .andExpect(jsonPath("$.alerts[1].type").value("SPC"))
+                .andExpect(jsonPath("$.alerts[1].metrics").value(contains("TOTAL_TIME", "FINAL_TORQUE")))
+                .andReturn().getResponse().getContentAsString();
+
+        var alerts = jsonMapper.readTree(body).get("alerts");
+        assertThat(OffsetDateTime.parse(alerts.get(0).get("occurredAt").asString()).toInstant())
+                .isEqualTo(occurredAt.toInstant());
+        assertThat(OffsetDateTime.parse(alerts.get(1).get("occurredAt").asString()).toInstant())
+                .isEqualTo(occurredAt.plusSeconds(1).toInstant());
+    }
+
+    @Test
+    void A06은_시험_가동의_체결_작업과_세션_ID도_조회한다() throws Exception {
+        Long sessionId = createTestSession();
+        String id = insertRun("M01", 1, "R", AT, sessionId);
+
+        detail(id, qualityToken)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.run.runId").value(id))
+                .andExpect(jsonPath("$.run.mode").value("TEST"))
+                .andExpect(jsonPath("$.run.testSessionId").value(sessionId.toString()))
+                .andExpect(jsonPath("$.run.position").value("R"));
+    }
+
+    @Test
+    void A06은_존재하지_않는_작업_ID에_404를_반환한다() throws Exception {
+        insertRun("M01", 1, "L", AT);
+
+        detail(UUID.randomUUID().toString(), qualityToken)
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("NOT_FOUND"));
+    }
+
+    @Test
+    void A06은_회원_JWT가_없는_요청에_401을_반환한다() throws Exception {
+        String id = insertRun("M01", 1, "L", AT);
+        String apiKey = apiKeyService.registerKey("M01");
+
+        mockMvc.perform(get("/api/v1/runs/{id}", id))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("UNAUTHENTICATED"));
+
+        mockMvc.perform(get("/api/v1/runs/{id}", id)
+                        .header("X-API-Key", apiKey))
+                .andExpect(status().isUnauthorized());
+    }
+
+    private ResultActions detail(String runId, String token) throws Exception {
+        return mockMvc.perform(get("/api/v1/runs/{id}", runId)
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + token));
     }
 
     private ResultActions search(String... params) throws Exception {
