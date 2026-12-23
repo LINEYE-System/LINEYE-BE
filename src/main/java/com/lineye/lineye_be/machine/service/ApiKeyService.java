@@ -11,7 +11,12 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.security.SecureRandom;
 import java.util.Base64;
+import java.util.Collections;
 import java.util.HexFormat;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
 
 @Service
 public class ApiKeyService {
@@ -45,6 +50,31 @@ public class ApiKeyService {
                     e
             );
         }
+    }
+
+    @Transactional
+    public Map<String, String> registerKeys(List<String> machineIds) {
+        if (machineIds == null || machineIds.isEmpty()) {
+            throw new IllegalArgumentException("키를 등록할 설비 ID가 필요합니다.");
+        }
+
+        // 먼저 입력 전체를 검증해서 같은 설비에 키를 두 번 발급하지 않는다.
+        var uniqueIds = new LinkedHashSet<String>();
+        for (String machineId : machineIds) {
+            if (machineId == null || machineId.isBlank()) {
+                throw new IllegalArgumentException("빈 설비 ID를 지정할 수 없습니다.");
+            }
+            String normalizedId = machineId.trim();
+            if (!uniqueIds.add(normalizedId)) {
+                throw new IllegalArgumentException("설비 ID가 중복되었습니다: " + normalizedId);
+            }
+        }
+
+        var registeredKeys = new LinkedHashMap<String, String>();
+        for (String machineId : uniqueIds) {
+            registeredKeys.put(machineId, registerKey(machineId));
+        }
+        return Collections.unmodifiableMap(registeredKeys);
     }
 
     @Transactional
