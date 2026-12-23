@@ -23,6 +23,8 @@
 
         INSERT INTO machine_command (
         machine_id,
+        incident_id,
+        test_session_id,
         requested_by,
         command,
         status,
@@ -31,6 +33,8 @@
         )
         VALUES (
         #{machineId},
+        #{incidentId},
+        #{testSessionId},
         #{requestedBy},
         #{command},
         'PENDING',
@@ -40,15 +44,24 @@
 
     </insert>
 
+    <select id="existsPendingCommand" resultType="boolean">
+        SELECT EXISTS (
+            SELECT 1 FROM machine_command WHERE machine_id = #{machineId} AND status = 'PENDING'
+        )
+    </select>
+
     <select id="findPendingCommands"
             resultType="com.lineye.lineye_be.machine.dto.PendingCommand">
 
-        SELECT CAST(id AS CHAR) AS command_id,
-        command
-        FROM machine_command
-        WHERE machine_id = #{machineId}
-        AND status = 'PENDING'
-        ORDER BY requested_at, id
+        SELECT CAST(c.id AS CHAR) AS command_id,
+        c.command,
+        CASE WHEN c.command = 'TEST' THEN CAST(t.id AS CHAR) END AS test_session_id,
+        CASE WHEN c.command = 'TEST' THEN t.target_count END AS target_count
+        FROM machine_command c
+        LEFT JOIN test_session t ON t.id = c.test_session_id
+        WHERE c.machine_id = #{machineId}
+        AND c.status = 'PENDING'
+        ORDER BY c.requested_at, c.id
 
     </select>
 
@@ -57,6 +70,8 @@
 
         SELECT id,
         machine_id,
+        incident_id,
+        test_session_id,
         command,
         status,
         ack_hash

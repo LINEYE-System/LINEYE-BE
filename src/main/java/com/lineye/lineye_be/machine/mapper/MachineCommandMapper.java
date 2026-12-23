@@ -17,6 +17,8 @@ public interface MachineCommandMapper {
 
     void insertCommand(MachineCommand command);
 
+    boolean existsPendingCommand(@Param("machineId") String machineId);
+
     List<PendingCommand> findPendingCommands(
             @Param("machineId") String machineId
     );
@@ -31,7 +33,7 @@ public interface MachineCommandMapper {
             @Param("ackHash") String ackHash
     );
 
-    void updateMachineState(
+    int updateMachineState(
             @Param("machineId") String machineId,
             @Param("reportedState") String reportedState,
             @Param("reportedAt") OffsetDateTime reportedAt

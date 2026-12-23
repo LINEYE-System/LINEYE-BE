@@ -28,15 +28,6 @@
         WHERE id = #{productId}
     </select>
 
-    <select id="existsTestSession" resultType="boolean">
-        SELECT EXISTS (
-        SELECT 1
-        FROM test_session
-        WHERE id = #{testSessionId}
-        AND machine_id = #{machineId}
-        )
-    </select>
-
     <insert id="insertProduct">
         INSERT INTO product (
         id,

@@ -212,7 +212,7 @@ class MachineCommandControllerTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"TEST", "RESUME", "UNKNOWN"})
+    @ValueSource(strings = {"RESUME", "UNKNOWN"})
     void 지원하지_않는_명령은_400을_반환한다(String command) throws Exception {
         createCommand("M01", command, 0, qualityToken)
                 .andExpect(status().isBadRequest())

@@ -19,6 +19,7 @@ public class MachineCommandService {
     private final MachineCommandMapper commandMapper;
     private final ApiKeyService apiKeyService;
     private final JsonMapper jsonMapper;
+    private final TestSessionService testSessionService;
 
     @Transactional
     public CommandResponse createCommand(
@@ -37,6 +38,10 @@ public class MachineCommandService {
 
         validateCommandState(machine, request);
 
+        if (commandMapper.existsPendingCommand(machineId)) {
+            throw new BusinessException(ErrorCode.STATE_CONFLICT, "이미 처리 중인 설비 명령이 있습니다.");
+        }
+
         MachineCommand command = new MachineCommand();
 
         command.setMachineId(machineId);
@@ -44,6 +49,20 @@ public class MachineCommandService {
         command.setCommand(request.command());
         command.setReason(request.reason());
         command.setRequestedVersion(request.version());
+
+        TestSession testSession = null;
+        if ("TEST".equals(request.command())) {
+            testSession = testSessionService.create(machineId, requestedBy, request.targetCount());
+        } else if ("START".equals(request.command())) {
+            testSessionService.validateStart(machineId);
+        } else if ("TEST_RUNNING".equals(machine.reportedState())) {
+            testSession = testSessionService.findActiveSession(machineId);
+        }
+
+        if (testSession != null) {
+            command.setIncidentId(testSession.getIncidentId());
+            command.setTestSessionId(testSession.getId());
+        }
 
         try {
             commandMapper.insertCommand(command);
@@ -57,7 +76,8 @@ public class MachineCommandService {
 
         return new CommandResponse(
                 command.getId().toString(),
-                "PENDING"
+                "PENDING",
+                "TEST".equals(request.command()) ? testSession.getId().toString() : null
         );
     }
 
@@ -133,11 +153,13 @@ public class MachineCommandService {
             );
         }
 
-        commandMapper.updateMachineState(
+        int stateUpdated = commandMapper.updateMachineState(
                 authenticatedMachineId,
                 request.reportedState(),
                 request.reportedAt()
         );
+
+        testSessionService.acknowledge(command, request, stateUpdated == 1);
 
         commandMapper.updateLastSeen(
                 authenticatedMachineId
@@ -159,8 +181,9 @@ public class MachineCommandService {
             CommandRequest request
     ) {
 
-        if ("START".equals(request.command())
-                && !"STOPPED".equals(machine.reportedState())) {
+        boolean stopped = "STOPPED".equals(machine.reportedState());
+        if (("START".equals(request.command()) && !stopped)
+                || ("TEST".equals(request.command()) && !stopped && !"FAULT_STOPPED".equals(machine.reportedState()))) {
 
             throw new BusinessException(
                     ErrorCode.STATE_CONFLICT,
@@ -198,10 +221,11 @@ public class MachineCommandService {
             return;
         }
 
-        String expectedState =
-                "START".equals(command.getCommand())
-                        ? "RUNNING"
-                        : "STOPPED";
+        String expectedState = switch (command.getCommand()) {
+            case "START" -> "RUNNING";
+            case "TEST" -> "TEST_RUNNING";
+            default -> "STOPPED";
+        };
 
         if (!expectedState.equals(request.reportedState())) {
 
