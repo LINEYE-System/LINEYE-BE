@@ -11,6 +11,15 @@ import java.util.Optional;
 @Mapper
 public interface IncidentMapper {
 
+    void upsertOpenIncident(@Param("machineId") String machineId,
+                            @Param("occurredAt") OffsetDateTime occurredAt);
+
+    long findOpenIncidentId(@Param("machineId") String machineId);
+
+    void insertAlert(@Param("incidentId") long incidentId, @Param("runId") String runId,
+                     @Param("type") AlertType type, @Param("metrics") String metrics,
+                     @Param("occurredAt") OffsetDateTime occurredAt);
+
     List<IncidentSummary> search(@Param("cond") IncidentSearchCondition cond,
                                  @Param("limit") int limit, @Param("offset") int offset);
 

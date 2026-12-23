@@ -2,12 +2,17 @@ package com.lineye.lineye_be.ingest.controller;
 
 import com.lineye.lineye_be.TestcontainersConfiguration;
 import com.lineye.lineye_be.machine.service.ApiKeyService;
+import com.lineye.lineye_be.member.dto.Member;
+import com.lineye.lineye_be.member.dto.Role;
+import com.lineye.lineye_be.member.mapper.MemberMapper;
+import com.lineye.lineye_be.member.service.TokenService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Import;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.MockMvc;
@@ -22,6 +27,7 @@ import java.util.Map;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
@@ -44,6 +50,12 @@ class IngestControllerTest {
 
     @Autowired
     private JsonMapper jsonMapper;
+
+    @Autowired
+    private MemberMapper memberMapper;
+
+    @Autowired
+    private TokenService tokenService;
 
     private String apiKey;
 
@@ -82,6 +94,8 @@ class IngestControllerTest {
         assertThat(run.get("result")).isEqualTo("OK");
         assertThat(run.get("program_key")).isEqualTo("S04_STANDARD");
         assertThat(run.get("spc_status")).isEqualTo("NORMAL");
+        assertThat(count("SELECT COUNT(*) FROM alert WHERE run_id = ?", eventId)).isZero();
+        assertThat(count("SELECT COUNT(*) FROM incident WHERE machine_id = 'M01'")).isZero();
         assertThat((String) run.get("payload_hash")).hasSize(64);
         assertThat((BigDecimal) run.get("final_torque_nm"))
                 .isEqualByComparingTo("1.406");
@@ -165,6 +179,7 @@ class IngestControllerTest {
         assertThat(jdbcTemplate.queryForObject(
                 "SELECT result FROM tightening_run WHERE event_id = ?",
                 String.class, request.get("eventId"))).isEqualTo("OK");
+        assertAlert(request, "SPC", "FINAL_TORQUE");
     }
 
     @Test
@@ -198,6 +213,7 @@ class IngestControllerTest {
         assertThat((BigDecimal) torque.get("mr_value")).isEqualByComparingTo("0.014");
         assertThat(torque.get("i_signal")).isEqualTo("NORMAL");
         assertThat(torque.get("mr_signal")).isEqualTo("ABNORMAL");
+        assertAlert(nextLeft, "SPC", "FINAL_TORQUE");
 
         for (String metric : List.of("FINAL_ANGLE", "TOTAL_TIME")) {
             Map<String, Object> item = evaluation(nextLeft, metric);
@@ -226,6 +242,131 @@ class IngestControllerTest {
             assertThat(item.get("mr_signal")).isEqualTo("NOT_EVALUATED");
             assertThat(item.get("reason")).isEqualTo("SPC 기준값 없음");
         });
+        assertAlert(request, "NOT_EVALUATED", "FINAL_TORQUE", "FINAL_ANGLE", "TOTAL_TIME");
+    }
+
+    @Test
+    void NOK와_SPC_이상을_하나의_대응_건에_저장하고_기존_API에서_조회한다() throws Exception {
+        Map<String, Object> request = createRequest();
+        request.put("result", "NOK");
+        request.put("finalTorqueNm", new BigDecimal("1.420000"));
+        request.put("finalAngleDeg", new BigDecimal("1000"));
+
+        ingest(request).andExpect(status().isCreated());
+
+        assertAlert(request, "NOK");
+        assertAlert(request, "SPC", "FINAL_TORQUE", "FINAL_ANGLE");
+        Long incidentId = incidentId(request);
+        assertThat(count("SELECT COUNT(*) FROM alert WHERE incident_id = ?", incidentId)).isEqualTo(2);
+        assertThat(count("SELECT COUNT(*) FROM incident WHERE machine_id = 'M01'")).isEqualTo(1);
+
+        Member member = new Member();
+        member.setLoginId("ingest-alert-" + UUID.randomUUID());
+        member.setPasswordHash("test-hash");
+        member.setName("ingest alert test");
+        memberMapper.insert(member);
+        member.setRole(Role.PRODUCTION);
+        String authorization = "Bearer " + tokenService.createAccessToken(member);
+
+        mockMvc.perform(get("/api/v1/alerts").header(HttpHeaders.AUTHORIZATION, authorization)
+                        .param("machineId", "M01"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items[0].id").value(String.valueOf(incidentId)))
+                .andExpect(jsonPath("$.items[0].alertCount").value(2));
+
+        mockMvc.perform(get("/api/v1/alerts/{id}", incidentId).header(HttpHeaders.AUTHORIZATION, authorization))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.incident.status").value("NEW"))
+                .andExpect(jsonPath("$.alerts.length()").value(2))
+                .andExpect(jsonPath("$.alerts[0].type").value("NOK"))
+                .andExpect(jsonPath("$.alerts[0].metrics.length()").value(0))
+                .andExpect(jsonPath("$.alerts[1].type").value("SPC"))
+                .andExpect(jsonPath("$.alerts[1].metrics[0]").value("FINAL_TORQUE"))
+                .andExpect(jsonPath("$.alerts[1].metrics[1]").value("FINAL_ANGLE"))
+                .andExpect(jsonPath("$.runs.length()").value(1));
+
+        Map<String, Object> original = jdbcTemplate.queryForMap(
+                "SELECT * FROM incident WHERE id = ?", incidentId);
+        List<Map<String, Object>> originalAlerts = jdbcTemplate.queryForList(
+                "SELECT * FROM alert WHERE incident_id = ? ORDER BY id", incidentId);
+        ingest(request).andExpect(status().isOk());
+        assertThat(jdbcTemplate.queryForMap("SELECT * FROM incident WHERE id = ?", incidentId))
+                .isEqualTo(original);
+        assertThat(jdbcTemplate.queryForList(
+                "SELECT * FROM alert WHERE incident_id = ? ORDER BY id", incidentId))
+                .isEqualTo(originalAlerts);
+    }
+
+    @Test
+    void 미종료_대응_건에_경보를_연결하고_발생_시각과_버전을_유지한다() throws Exception {
+        Map<String, Object> first = createRequest();
+        first.put("result", "NOK");
+        ingest(first).andExpect(status().isCreated());
+        Long incidentId = incidentId(first);
+        jdbcTemplate.update("UPDATE incident SET status = 'REVIEWED', version = 5 WHERE id = ?", incidentId);
+
+        Map<String, Object> later = createRequest();
+        later.put("result", "NOK");
+        later.put("sequence", 90003L);
+        later.put("startedAt", "2026-12-22T10:05:00+09:00");
+        later.put("endedAt", "2026-12-22T10:05:02+09:00");
+        ingest(later).andExpect(status().isCreated());
+
+        Map<String, Object> earlier = createRequest();
+        earlier.put("result", "NOK");
+        earlier.put("sequence", 89999L);
+        earlier.put("startedAt", "2026-12-22T09:59:00+09:00");
+        earlier.put("endedAt", "2026-12-22T09:59:02+09:00");
+        ingest(earlier).andExpect(status().isCreated());
+
+        assertThat(incidentId(later)).isEqualTo(incidentId);
+        assertThat(incidentId(earlier)).isEqualTo(incidentId);
+        assertThat(count("SELECT COUNT(*) FROM incident WHERE machine_id = 'M01'")).isEqualTo(1);
+        assertThat(count("SELECT COUNT(*) FROM alert WHERE incident_id = ?", incidentId)).isEqualTo(3);
+        Map<String, Object> incident = jdbcTemplate.queryForMap("SELECT * FROM incident WHERE id = ?", incidentId);
+        assertThat(incident.get("status")).isEqualTo("REVIEWED");
+        assertThat(incident.get("version")).isEqualTo(5);
+        assertThat(incident.get("first_at")).isEqualTo(jdbcTemplate.queryForMap(
+                "SELECT ended_at FROM tightening_run WHERE event_id = ?", earlier.get("eventId")).get("ended_at"));
+        assertThat(incident.get("last_at")).isEqualTo(jdbcTemplate.queryForMap(
+                "SELECT ended_at FROM tightening_run WHERE event_id = ?", later.get("eventId")).get("ended_at"));
+    }
+
+    @Test
+    void 기존_대응_건이_종료되면_새로운_대응_건을_생성한다() throws Exception {
+        Map<String, Object> first = createRequest();
+        first.put("result", "NOK");
+        ingest(first).andExpect(status().isCreated());
+        Long closedId = incidentId(first);
+        jdbcTemplate.update("UPDATE incident SET status = 'CLOSED', closed_at = CURRENT_TIMESTAMP(6) WHERE id = ?",
+                closedId);
+
+        Map<String, Object> next = createRequest();
+        next.put("result", "NOK");
+        next.put("sequence", 90003L);
+        ingest(next).andExpect(status().isCreated());
+
+        assertThat(incidentId(next)).isNotEqualTo(closedId);
+        assertThat(count("SELECT COUNT(*) FROM incident WHERE machine_id = 'M01' AND status = 'NEW'"))
+                .isEqualTo(1);
+        assertThat(count("SELECT COUNT(*) FROM alert WHERE incident_id = ?", closedId)).isEqualTo(1);
+    }
+
+    @Test
+    void 다른_설비의_경보는_별개의_대응_건에_연결한다() throws Exception {
+        Map<String, Object> first = createRequest();
+        first.put("result", "NOK");
+        ingest(first).andExpect(status().isCreated());
+
+        Map<String, Object> second = createRequest();
+        second.put("machineId", "M02");
+        second.put("result", "NOK");
+        apiKey = apiKeyService.registerKey("M02");
+        ingest(second).andExpect(status().isCreated());
+
+        assertThat(incidentId(first)).isNotEqualTo(incidentId(second));
+        assertThat(count("SELECT COUNT(*) FROM incident WHERE machine_id = 'M01'")).isEqualTo(1);
+        assertThat(count("SELECT COUNT(*) FROM incident WHERE machine_id = 'M02'")).isEqualTo(1);
     }
 
     @Test
@@ -426,6 +567,9 @@ class IngestControllerTest {
             assertThat(item.get("reason")).isEqualTo("측정값 결측");
         }
         assertThat(evaluation(request, "TOTAL_TIME").get("i_signal")).isEqualTo("NORMAL");
+        assertAlert(request, "NOK");
+        assertAlert(request, "NOT_EVALUATED", "FINAL_TORQUE", "FINAL_ANGLE");
+        assertThat(count("SELECT COUNT(*) FROM alert WHERE incident_id = ?", incidentId(request))).isEqualTo(2);
         assertThat(count(
                 "SELECT COUNT(*) FROM tightening_step WHERE run_id = ?", request.get("eventId")
         )).isEqualTo(1);
@@ -435,6 +579,20 @@ class IngestControllerTest {
         return jdbcTemplate.queryForObject(
                 "SELECT spc_status FROM tightening_run WHERE event_id = ?",
                 String.class, request.get("eventId"));
+    }
+
+    private Long incidentId(Map<String, Object> request) {
+        return jdbcTemplate.queryForObject(
+                "SELECT DISTINCT incident_id FROM alert WHERE run_id = ?", Long.class, request.get("eventId"));
+    }
+
+    private void assertAlert(Map<String, Object> request, String type, String... metrics) {
+        Map<String, Object> alert = jdbcTemplate.queryForMap(
+                "SELECT metrics, occurred_at FROM alert WHERE run_id = ? AND type = ?", request.get("eventId"), type);
+        assertThat(jsonMapper.readTree((String) alert.get("metrics")).toString())
+                .isEqualTo(jsonMapper.writeValueAsString(List.of(metrics)));
+        assertThat(alert.get("occurred_at")).isEqualTo(jdbcTemplate.queryForMap(
+                "SELECT ended_at FROM tightening_run WHERE event_id = ?", request.get("eventId")).get("ended_at"));
     }
 
     private Map<String, Object> evaluation(Map<String, Object> request, String metric) {
