@@ -101,4 +101,19 @@
 
     </update>
 
+    <select id="findCommandDetail"
+            resultType="com.lineye.lineye_be.machine.dto.CommandDetailResponse">
+
+        SELECT CAST(id AS CHAR) AS command_id,
+        command,
+        status,
+        requested_at,
+        ack_at,
+        reported_state,
+        failure_reason
+        FROM machine_command
+        WHERE machine_id = #{machineId}
+        AND id = #{commandId}
+
+    </select>
 </mapper>
