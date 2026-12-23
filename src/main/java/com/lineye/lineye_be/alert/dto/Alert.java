@@ -10,6 +10,7 @@ import java.time.OffsetDateTime;
 @Setter
 public class Alert {
     private Long id;
+    private Long incidentId;
     private String runId;
     private AlertType type;
     private String metrics; // "FINAL_TORQUE,TOTAL_TIME" 처럼 쉼표로 이어진 값
