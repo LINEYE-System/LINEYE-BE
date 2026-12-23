@@ -22,10 +22,12 @@ import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.databind.json.JsonMapper;
 
+import java.time.OffsetDateTime;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.nullValue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
@@ -338,6 +340,149 @@ class MachineCommandControllerTest {
         assertThat(commandStatus(commandId)).isEqualTo("APPLIED");
         assertThat(machineState("M01")).isEqualTo("STOPPED");
         assertThat(machineVersion("M01")).isEqualTo(3);
+    }
+
+    @Test
+    void A37은_생산과_품질_담당자에게_대기_명령을_반환한다() throws Exception {
+        String commandId = createSuccessfulCommand("M01", "START", 0);
+        OffsetDateTime requestedAt = jdbcTemplate.queryForObject(
+                "SELECT requested_at FROM machine_command WHERE id = ?",
+                (rs, rowNum) -> rs.getObject(1, OffsetDateTime.class), Long.valueOf(commandId));
+        Object lastSeenAt = jdbcTemplate.queryForMap(
+                "SELECT last_seen_at FROM machine WHERE id = 'M01'").get("last_seen_at");
+
+        for (String token : new String[]{qualityToken, productionToken}) {
+            String body = commandDetail("M01", commandId, token)
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.commandId").value(commandId))
+                    .andExpect(jsonPath("$.command").value("START"))
+                    .andExpect(jsonPath("$.status").value("PENDING"))
+                    .andExpect(jsonPath("$.ackAt").value(nullValue()))
+                    .andExpect(jsonPath("$.reportedState").value(nullValue()))
+                    .andExpect(jsonPath("$.failureReason").value(nullValue()))
+                    .andReturn().getResponse().getContentAsString();
+
+            var response = jsonMapper.readTree(body);
+            assertThat(response.size()).isEqualTo(7);
+            assertThat(OffsetDateTime.parse(response.get("requestedAt").asString()).toInstant())
+                    .isEqualTo(requestedAt.toInstant());
+        }
+
+        assertThat(commandStatus(commandId)).isEqualTo("PENDING");
+        assertThat(machineState("M01")).isEqualTo("STOPPED");
+        assertThat(machineVersion("M01")).isZero();
+        assertThat(jdbcTemplate.queryForMap(
+                "SELECT last_seen_at FROM machine WHERE id = 'M01'").get("last_seen_at"))
+                .isEqualTo(lastSeenAt);
+    }
+
+    @Test
+    void A37은_ACK_이후_적용_상태와_해당_명령의_보고_상태를_반환한다() throws Exception {
+        String startId = createSuccessfulCommand("M01", "START", 0);
+        commandDetail("M01", startId, qualityToken)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("PENDING"));
+
+        ack(startId, m01ApiKey, ackBody("APPLIED", "RUNNING", START_AT, null))
+                .andExpect(status().isOk());
+
+        String stopId = createSuccessfulCommand("M01", "STOP", 1);
+        ack(stopId, m01ApiKey, ackBody("APPLIED", "STOPPED", STOP_AT, null))
+                .andExpect(status().isOk());
+        assertThat(machineState("M01")).isEqualTo("STOPPED");
+
+        String body = commandDetail("M01", startId, qualityToken)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.commandId").value(startId))
+                .andExpect(jsonPath("$.command").value("START"))
+                .andExpect(jsonPath("$.status").value("APPLIED"))
+                .andExpect(jsonPath("$.reportedState").value("RUNNING"))
+                .andExpect(jsonPath("$.failureReason").value(nullValue()))
+                .andReturn().getResponse().getContentAsString();
+
+        OffsetDateTime storedAckAt = jdbcTemplate.queryForObject(
+                "SELECT ack_at FROM machine_command WHERE id = ?",
+                (rs, rowNum) -> rs.getObject(1, OffsetDateTime.class), Long.valueOf(startId));
+        assertThat(OffsetDateTime.parse(jsonMapper.readTree(body).get("ackAt").asString()).toInstant())
+                .isEqualTo(storedAckAt.toInstant());
+
+        commandDetail("M01", stopId, productionToken)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.command").value("STOP"))
+                .andExpect(jsonPath("$.status").value("APPLIED"))
+                .andExpect(jsonPath("$.reportedState").value("STOPPED"));
+    }
+
+    @Test
+    void A37은_실패한_명령의_ACK_시각과_실패_사유를_반환한다() throws Exception {
+        String commandId = createSuccessfulCommand("M01", "START", 0);
+
+        ack(commandId, m01ApiKey, ackBody("FAILED", "RUNNING", START_AT, "이미 가동 중"))
+                .andExpect(status().isOk());
+
+        commandDetail("M01", commandId, productionToken)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.commandId").value(commandId))
+                .andExpect(jsonPath("$.status").value("FAILED"))
+                .andExpect(jsonPath("$.ackAt").isNotEmpty())
+                .andExpect(jsonPath("$.reportedState").value("RUNNING"))
+                .andExpect(jsonPath("$.failureReason").value("이미 가동 중"));
+    }
+
+    @Test
+    void A37은_DB에_저장된_시간_초과_상태를_반환한다() throws Exception {
+        String commandId = createSuccessfulCommand("M01", "START", 0);
+        jdbcTemplate.update("UPDATE machine_command SET status = 'TIMED_OUT' WHERE id = ?",
+                Long.valueOf(commandId));
+
+        commandDetail("M01", commandId, qualityToken)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.commandId").value(commandId))
+                .andExpect(jsonPath("$.status").value("TIMED_OUT"))
+                .andExpect(jsonPath("$.ackAt").value(nullValue()));
+    }
+
+    @Test
+    void A37은_설비가_일치하지_않거나_존재하지_않는_명령에_404를_반환한다() throws Exception {
+        String commandId = createSuccessfulCommand("M01", "START", 0);
+
+        commandDetail("M02", commandId, qualityToken)
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("NOT_FOUND"));
+
+        commandDetail("M99", commandId, productionToken)
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("NOT_FOUND"));
+
+        commandDetail("M01", "999999999", qualityToken)
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("NOT_FOUND"));
+    }
+
+    @Test
+    void A37은_잘못된_명령_ID에_400을_반환한다() throws Exception {
+        commandDetail("M01", "invalid", qualityToken)
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("INVALID_INPUT"));
+    }
+
+    @Test
+    void A37은_회원_JWT가_없는_요청에_401을_반환한다() throws Exception {
+        String commandId = createSuccessfulCommand("M01", "START", 0);
+
+        mockMvc.perform(get("/api/v1/machines/{id}/commands/{commandId}", "M01", commandId))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("UNAUTHENTICATED"));
+
+        mockMvc.perform(get("/api/v1/machines/{id}/commands/{commandId}", "M01", commandId)
+                        .header("X-API-Key", m01ApiKey))
+                .andExpect(status().isUnauthorized());
+    }
+
+    private ResultActions commandDetail(String machineId, String commandId, String token)
+            throws Exception {
+        return mockMvc.perform(get("/api/v1/machines/{id}/commands/{commandId}", machineId, commandId)
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + token));
     }
 
     private String createSuccessfulCommand(String machineId, String command, int version) throws Exception {
