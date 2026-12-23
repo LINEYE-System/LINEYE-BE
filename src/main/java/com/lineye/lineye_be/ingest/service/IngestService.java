@@ -6,6 +6,7 @@ import com.lineye.lineye_be.global.error.ErrorCode;
 import com.lineye.lineye_be.ingest.dto.*;
 import com.lineye.lineye_be.ingest.mapper.IngestMapper;
 import com.lineye.lineye_be.machine.service.ApiKeyService;
+import com.lineye.lineye_be.product.service.ProductQualityService;
 import com.lineye.lineye_be.spc.dto.SpcEvaluationResult;
 import com.lineye.lineye_be.spc.service.SpcService;
 import lombok.RequiredArgsConstructor;
@@ -27,6 +28,7 @@ public class IngestService {
     private final JsonMapper jsonMapper;
     private final SpcService spcService;
     private final RunAlertService runAlertService;
+    private final ProductQualityService productQualityService;
 
     @Transactional
     public boolean ingest(
@@ -102,6 +104,7 @@ public class IngestService {
             );
 
             runAlertService.createAlerts(request, spcResult);
+            productQualityService.evaluate(request);
 
             ingestMapper.updateLastSeen(request.machineId());
 

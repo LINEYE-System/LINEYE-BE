@@ -32,6 +32,13 @@ public interface ProductMapper {
 
     int holdForLink(@Param("id") String id, @Param("fromStatus") ProductStatus fromStatus);
 
+    ProductStatus lockStatus(@Param("id") String id);
+
+    Optional<Long> findOpenIncidentForProduct(@Param("productId") String productId,
+                                              @Param("machineId") String machineId);
+
+    int markReady(@Param("id") String id);
+
     List<ProductRun> findRuns(String productId);
 
     List<ProductAlert> findAlerts(String productId);
