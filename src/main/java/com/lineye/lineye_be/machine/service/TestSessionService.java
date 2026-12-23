@@ -67,12 +67,17 @@ public class TestSessionService {
         }
 
         TestSession latest = testSessionMapper.findLatestSession(incident.getId()).orElse(null);
-        if (incident.getStatus() != IncidentStatus.REVIEWED
-                || latest == null || !"PASSED".equals(latest.getStatus())
-                || !latest.isStopConfirmed() || latest.getEndedAt() == null
-                || !latest.getEndedAt().isAfter(incident.getLastAt())) {
+        if (!isResumeEvidence(incident, latest)) {
             throw new BusinessException(ErrorCode.STATE_CONFLICT, "마지막 경보 이후의 시험 가동 통과가 필요합니다.");
         }
+    }
+
+    // START 검증과 조회 응답이 같은 시험 통과 조건을 사용한다.
+    static boolean isResumeEvidence(Incident incident, TestSession latest) {
+        return incident != null && incident.getStatus() == IncidentStatus.REVIEWED
+                && latest != null && "PASSED".equals(latest.getStatus())
+                && latest.isStopConfirmed() && latest.getEndedAt() != null
+                && latest.getEndedAt().isAfter(incident.getLastAt());
     }
 
     private void verifyNoActiveSession(String machineId) {

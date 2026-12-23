@@ -1,0 +1,73 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.lineye.lineye_be.machine.mapper.TestSessionQueryMapper">
+
+    <!-- 조회에는 FOR UPDATE를 사용하지 않는다. TEST 작업만 같은 설비·세션으로 집계한다. -->
+    <sql id="sessionWithSummary">
+        SELECT s.id, s.incident_id, s.status, s.target_count,
+               COALESCE(r.completed_count, 0) AS completed_count,
+               COALESCE(r.ok_count, 0) AS ok_count,
+               COALESCE(r.spc_abnormal_count, 0) AS spc_abnormal_count,
+               COALESCE(r.unevaluated_count, 0) AS unevaluated_count,
+               s.started_at, s.ended_at, s.created_at, CAST(s.checks AS CHAR) AS checks_json
+        FROM test_session s
+        LEFT JOIN (
+            SELECT test_session_id, COUNT(*) AS completed_count,
+                   SUM(result = 'OK') AS ok_count,
+                   SUM(spc_status = 'ABNORMAL') AS spc_abnormal_count,
+                   SUM(spc_status = 'NOT_EVALUATED') AS unevaluated_count
+            FROM tightening_run
+            WHERE machine_id = #{machineId} AND mode = 'TEST'
+            GROUP BY test_session_id
+        ) r ON r.test_session_id = s.id
+    </sql>
+
+    <sql id="searchWhere">
+        WHERE s.machine_id = #{machineId}
+        <if test="cond.alertId != null">AND s.incident_id = #{cond.alertId}</if>
+    </sql>
+
+    <select id="search" resultType="com.lineye.lineye_be.machine.dto.TestSessionQueryRow">
+        <include refid="sessionWithSummary"/>
+        <include refid="searchWhere"/>
+        ORDER BY s.created_at DESC, s.id DESC
+        LIMIT #{limit} OFFSET #{offset}
+    </select>
+
+    <select id="count" resultType="long">
+        SELECT COUNT(*) FROM test_session s
+        <include refid="searchWhere"/>
+    </select>
+
+    <select id="findDetail" resultType="com.lineye.lineye_be.machine.dto.TestSessionQueryRow">
+        <include refid="sessionWithSummary"/>
+        WHERE s.machine_id = #{machineId} AND s.id = #{sessionId}
+    </select>
+
+    <select id="findOpenIncident" resultType="com.lineye.lineye_be.alert.dto.Incident">
+        SELECT id, machine_id, status, last_at
+        FROM incident
+        WHERE machine_id = #{machineId} AND status &lt;&gt; 'CLOSED'
+    </select>
+
+    <select id="findBeforeAverages" resultType="com.lineye.lineye_be.machine.dto.TestMeasurementAverages">
+        SELECT AVG(final_torque_nm) AS final_torque_nm,
+               AVG(final_angle_deg) AS final_angle_deg,
+               AVG(total_time_sec) AS total_time_sec
+        FROM (
+            SELECT final_torque_nm, final_angle_deg, total_time_sec
+            FROM tightening_run
+            WHERE machine_id = #{machineId} AND mode = 'PRODUCTION' AND ended_at &lt; #{cutoff}
+            ORDER BY ended_at DESC, event_id DESC
+            LIMIT #{limit}
+        ) before_runs
+    </select>
+
+    <select id="findAfterAverages" resultType="com.lineye.lineye_be.machine.dto.TestMeasurementAverages">
+        SELECT AVG(final_torque_nm) AS final_torque_nm,
+               AVG(final_angle_deg) AS final_angle_deg,
+               AVG(total_time_sec) AS total_time_sec
+        FROM tightening_run
+        WHERE machine_id = #{machineId} AND mode = 'TEST' AND test_session_id = #{sessionId}
+    </select>
+</mapper>

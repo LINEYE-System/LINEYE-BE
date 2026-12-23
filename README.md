@@ -135,6 +135,36 @@ Authorization: Bearer {accessToken}
 }
 ```
 
+### 시험 가동 조회 (로그인 필요)
+
+| API | 하는 일 | 요청 | 응답 |
+|-----|---------|------|------|
+| `GET /api/v1/machines/{id}/test-sessions` | 시험 가동 목록 (A39) | Query `alertId, page, size` | 200 `{items, page, size, total}` |
+| `GET /api/v1/machines/{id}/test-sessions/{testSessionId}` | 시험 가동 상세 (A38) | Path 설비 ID·시험 ID | 200 `{session, status, targetCount, completedCount, okCount, spcAbnormalCount, unevaluatedCount, checks, beforeAfter, eligibleForResume}` |
+
+- 생산·품질 담당자 모두 사용자 JWT로 조회합니다. 설비 API Key는 사용할 수 없습니다.
+- `alertId`는 개별 경보가 아닌 대응 건(incident) ID입니다. 목록은 설비별로 나누고 `createdAt DESC, id DESC`로 정렬합니다.
+- `page`는 0부터, `size`는 기본 20·최대 100입니다. 공통 페이지 규칙대로 음수 page는 0, 0 이하 size는 20으로 처리합니다.
+- 목록 항목은 `{id, alertId, status, targetCount, completedCount, okCount, spcAbnormalCount, unevaluatedCount, startedAt, endedAt, eligibleForResume}`입니다. ID는 문자열입니다.
+- `status`는 저장된 `PENDING`, `RUNNING`, `PASSED`, `FAILED`, `CANCELLED`를 그대로 반환합니다. 건수는 해당 설비·시험의 TEST 체결 결과만 셉니다. 조회로 상태를 다시 판정하지 않습니다.
+- 상세의 `session`은 `{id, alertId, startedAt, endedAt}`이며, `checks`는 DB에 저장된 `{name, passed, detail}` 배열입니다. 아직 판정이 없으면 빈 배열입니다.
+- `beforeAfter`는 `finalTorqueNm`, `finalAngleDeg`, `totalTimeSec` 각각 `{before, after}`를 반환합니다. 비교 기준은 시험 시작 시각(시작 전이면 생성 시각)입니다.
+  - `before`: 기준 시각 **이전**의 같은 설비 PRODUCTION 결과 중 최신 `targetCount`건의 평균입니다. 실제 외부 조치 완료 시각을 수집하는 기능이 없어 이 구간을 비교용 조치 전 표본으로 정의합니다.
+  - `after`: 해당 시험의 TEST 결과 전체 평균입니다. 진행 중이면 지금까지 수집된 결과를 사용합니다. 다른 시험과 다른 설비는 제외합니다.
+  - 각 지표의 결측값은 평균에서 제외하고, 값이 전혀 없으면 `null`입니다. 0으로 대체하지 않습니다.
+- `eligibleForResume`은 **해당 시험이 지금 START의 근거로 사용 가능한지**를 나타냅니다. 설비가 STOPPED이고 대기 명령·진행 중 시험이 없으며, 현재 열린 REVIEWED 대응 건의 마지막 시험이 PASSED·정지 확인·마지막 경보 이후 종료 조건을 충족해야 true입니다. 시험 통과 조건은 기존 START 검증과 공유합니다.
+- 존재하지 않는 설비·시험 및 다른 설비의 시험 상세는 404입니다. 기존 설비의 검색 결과가 없으면 빈 목록·total 0을 반환합니다. 잘못된 alertId·ID 형식은 400, 미인증은 401입니다.
+- GET은 시험 상태·저장된 판정·설비 상태·최근 통신 시각을 변경하지 않습니다.
+- 조회 후 상태가 달라질 수 있으므로 START 등록 시 제어 API가 다시 검증합니다.
+- 프론트 `npm run dev`에서 실제 API를 사용합니다. API 미구현 안내를 이미 본 탭은 한 번 새로고침하여 미구현 캐시를 비웁니다. 실제 시험 검증에는 `dev:mock`을 사용하지 않습니다.
+
+응답 계약·평균 산정 기준·자동 테스트 결과: [시험 가동 조회 검증](docs/test-session-query-test.md).
+
+```http
+GET /api/v1/machines/M01/test-sessions?page=0&size=20
+Authorization: Bearer {accessToken}
+```
+
 ### 체결 결과 목록 (로그인 필요)
 
 | API | 하는 일 | 요청 | 응답 |
