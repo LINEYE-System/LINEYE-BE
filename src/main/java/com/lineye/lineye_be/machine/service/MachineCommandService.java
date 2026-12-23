@@ -211,4 +211,18 @@ public class MachineCommandService {
             );
         }
     }
+
+    @Transactional(readOnly = true)
+    public CommandDetailResponse getCommandDetail(
+            String machineId,
+            Long commandId
+    ) {
+
+        return commandMapper
+                .findCommandDetail(machineId, commandId)
+                .orElseThrow(() -> new BusinessException(
+                        ErrorCode.NOT_FOUND,
+                        "해당 설비의 명령을 찾을 수 없습니다."
+                ));
+    }
 }

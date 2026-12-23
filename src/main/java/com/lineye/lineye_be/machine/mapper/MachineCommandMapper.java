@@ -40,4 +40,9 @@ public interface MachineCommandMapper {
     void updateLastSeen(
             @Param("machineId") String machineId
     );
+
+    Optional<CommandDetailResponse> findCommandDetail(
+            @Param("machineId") String machineId,
+            @Param("commandId") Long commandId
+    );
 }

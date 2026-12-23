@@ -1,5 +1,6 @@
 package com.lineye.lineye_be.machine.controller;
 
+import com.lineye.lineye_be.machine.dto.CommandDetailResponse;
 import com.lineye.lineye_be.machine.dto.CommandRequest;
 import com.lineye.lineye_be.machine.dto.CommandResponse;
 import com.lineye.lineye_be.machine.service.MachineCommandService;
@@ -35,5 +36,18 @@ public class MachineCommandController {
         return ResponseEntity
                 .accepted()
                 .body(response);
+    }
+
+    @GetMapping("/{id}/commands/{commandId}")
+    @PreAuthorize("hasAnyRole('PRODUCTION', 'QUALITY')")
+    public CommandDetailResponse getCommandDetail(
+            @PathVariable("id") String machineId,
+            @PathVariable("commandId") Long commandId
+    ) {
+
+        return commandService.getCommandDetail(
+                machineId,
+                commandId
+        );
     }
 }
