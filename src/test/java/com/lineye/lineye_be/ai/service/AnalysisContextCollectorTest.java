@@ -36,6 +36,7 @@ class AnalysisContextCollectorTest {
     // M06 왼쪽: 정상(11) → 토크 이탈(12) → 최종 단계 전 실패(13), 오른쪽(14)은 범위 밖
     @BeforeEach
     void setUp() {
+        jdbcTemplate.update("UPDATE machine SET program_key = 'S04_TEST' WHERE id = 'M06'");
         insertBaseline("FINAL_TORQUE", 1.404, 1.42395, 1.38405, 0.024503);
         insertBaseline("FINAL_ANGLE", 110.2, 111.796, 108.604, 1.9602);
         insertBaseline("TOTAL_TIME", 1.805, 1.83692, 1.77308, 0.039204);
@@ -118,7 +119,7 @@ class AnalysisContextCollectorTest {
         jdbcTemplate.update("""
                         INSERT INTO spc_baseline (program_key, position, metric, version, sample_count, center_line,
                                                   mr_mean, i_ucl, i_lcl, mr_ucl, sample_manifest)
-                        VALUES ('S04_STANDARD', 'L', ?, 1, 200, ?, 0.01, ?, ?, ?, 'test')""",
+                        VALUES ('S04_TEST', 'L', ?, 1, 200, ?, 0.01, ?, ?, ?, 'test')""",
                 metric, cl, ucl, lcl, mrUcl);
     }
 
@@ -131,7 +132,7 @@ class AnalysisContextCollectorTest {
                         INSERT INTO tightening_run (event_id, machine_id, product_id, sequence, position, mode, program_key,
                                                     started_at, ended_at, result, final_torque_nm, final_angle_deg,
                                                     total_time_sec, spc_status, payload_hash)
-                        VALUES (?, 'M06', ?, ?, ?, 'PRODUCTION', 'S04_STANDARD', ?, ?, ?, ?, ?, ?, 'NORMAL', 'test')""",
+                        VALUES (?, 'M06', ?, ?, ?, 'PRODUCTION', 'S04_TEST', ?, ?, ?, ?, ?, ?, 'NORMAL', 'test')""",
                 runId, productId, sequence, position, at, at, result, torque, angle, time);
         return runId;
     }
