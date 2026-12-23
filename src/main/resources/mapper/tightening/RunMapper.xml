@@ -14,32 +14,108 @@
         <if test="cond.to != null">AND r.ended_at &lt; #{cond.to}</if>
     </sql>
 
-    <select id="search" resultType="com.lineye.lineye_be.tightening.dto.RunResponse">
-        SELECT r.event_id AS run_id,
-               r.machine_id,
-               r.product_id,
-               r.sequence,
-               r.position,
-               r.mode,
-               CAST(r.test_session_id AS CHAR) AS test_session_id,
-               r.started_at,
-               r.ended_at,
-               r.received_at,
-               r.result,
-               r.final_torque_nm,
-               r.final_angle_deg,
-               r.total_time_sec,
-               r.spc_status
+    <select id="search"
+            resultType="com.lineye.lineye_be.tightening.dto.RunResponse">
+
+        SELECT <include refid="runColumns"/>
         FROM tightening_run r
         <include refid="searchWhere"/>
         ORDER BY r.ended_at DESC, r.event_id DESC
         LIMIT #{limit} OFFSET #{offset}
+
     </select>
 
     <select id="count" resultType="long">
         SELECT COUNT(*)
         FROM tightening_run r
         <include refid="searchWhere"/>
+    </select>
+
+    <sql id="runColumns">
+        r.event_id AS run_id,
+        r.machine_id,
+        r.product_id,
+        r.sequence,
+        r.position,
+        r.mode,
+        CAST(r.test_session_id AS CHAR) AS test_session_id,
+        r.started_at,
+        r.ended_at,
+        r.received_at,
+        r.result,
+        r.final_torque_nm,
+        r.final_angle_deg,
+        r.total_time_sec,
+        r.spc_status
+    </sql>
+
+    <select id="findById"
+            resultType="com.lineye.lineye_be.tightening.dto.RunResponse">
+
+        SELECT <include refid="runColumns"/>
+        FROM tightening_run r
+        WHERE r.event_id = #{runId}
+
+    </select>
+
+    <select id="findSteps"
+            resultType="com.lineye.lineye_be.tightening.dto.RunDetailResponse$StepItem">
+
+        SELECT step_no,
+        name,
+        result,
+        torque_nm,
+        angle_deg,
+        time_sec
+        FROM tightening_step
+        WHERE run_id = #{runId}
+        ORDER BY step_no ASC
+
+    </select>
+
+    <select id="findEvaluations"
+            resultType="com.lineye.lineye_be.tightening.dto.RunDetailResponse$EvaluationItem">
+
+        SELECT e.metric,
+        CAST(e.baseline_id AS CHAR) AS baseline_id,
+        e.value,
+        e.mr_value,
+        e.i_signal,
+        e.mr_signal,
+        e.reason
+        FROM spc_evaluation e
+        WHERE e.run_id = #{runId}
+        ORDER BY FIELD(
+        e.metric,
+        'FINAL_TORQUE',
+        'FINAL_ANGLE',
+        'TOTAL_TIME'
+        )
+
+    </select>
+
+    <select id="findAlerts"
+            resultType="com.lineye.lineye_be.alert.dto.Alert">
+
+        SELECT a.id,
+        a.incident_id,
+        a.run_id,
+        a.type,
+        (
+        SELECT GROUP_CONCAT(j.metric ORDER BY j.ord)
+        FROM JSON_TABLE(
+        a.metrics,
+        '$[*]' COLUMNS (
+        ord FOR ORDINALITY,
+        metric VARCHAR(20) PATH '$'
+        )
+        ) j
+        ) AS metrics,
+        a.occurred_at
+        FROM alert a
+        WHERE a.run_id = #{runId}
+        ORDER BY a.occurred_at, a.id
+
     </select>
 
 </mapper>
