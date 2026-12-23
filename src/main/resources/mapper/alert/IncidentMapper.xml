@@ -180,6 +180,12 @@
         AND status = 'REVIEWED'
         AND version = #{incident.version}
         AND last_at = #{incident.lastAt}
+        AND NOT EXISTS (
+            SELECT 1 FROM incident_product ip
+            JOIN product p ON p.id = ip.product_id
+            WHERE ip.incident_id = #{incident.id}
+            AND p.status = 'HOLD'
+        )
     </update>
 
     <!-- A11 관련 작업: 같은 설비, 정규 생산(TEST 제외), 체결 종료 시각 [from, to) -->

@@ -86,6 +86,35 @@
         ORDER BY r.ended_at, r.event_id
     </select>
 
+    <select id="lockStatus" resultType="com.lineye.lineye_be.product.dto.ProductStatus">
+        SELECT status FROM product WHERE id = #{id}
+        FOR UPDATE
+    </select>
+
+    <!-- 이 제품의 경보가 연결된 미종료 대응 건을 잠그고 자동 보류와 함께 연결한다. -->
+    <select id="findOpenIncidentForProduct" resultType="long">
+        SELECT i.id
+        FROM incident i
+        WHERE i.machine_id = #{machineId}
+        AND i.status &lt;&gt; 'CLOSED'
+        AND EXISTS (
+            SELECT 1
+            FROM alert a
+            JOIN tightening_run r ON r.event_id = a.run_id
+            WHERE a.incident_id = i.id AND r.product_id = #{productId}
+        )
+        FOR UPDATE
+    </select>
+
+    <update id="markReady">
+        UPDATE product
+        SET status = 'READY',
+        version = version + 1
+        WHERE id = #{id}
+        AND mode = 'PRODUCTION'
+        AND status = 'WAITING'
+    </update>
+
     <!-- 이 제품의 작업에서 난 경보. metrics(JSON 배열)는 A08과 같은 방식으로 이어 붙인다 -->
     <select id="findAlerts" resultType="com.lineye.lineye_be.product.dto.ProductAlert">
         SELECT a.id, a.incident_id, a.run_id, a.type,

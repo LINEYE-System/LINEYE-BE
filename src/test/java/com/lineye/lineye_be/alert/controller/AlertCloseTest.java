@@ -1,6 +1,8 @@
 package com.lineye.lineye_be.alert.controller;
 
 import com.lineye.lineye_be.TestcontainersConfiguration;
+import com.lineye.lineye_be.alert.dto.Incident;
+import com.lineye.lineye_be.alert.mapper.IncidentMapper;
 import com.lineye.lineye_be.member.dto.Member;
 import com.lineye.lineye_be.member.dto.Role;
 import com.lineye.lineye_be.member.mapper.MemberMapper;
@@ -49,6 +51,9 @@ class AlertCloseTest {
 
     @Autowired
     private JdbcTemplate jdbcTemplate;
+
+    @Autowired
+    private IncidentMapper incidentMapper;
 
     private Member quality;
     private String qualityToken;
@@ -119,6 +124,18 @@ class AlertCloseTest {
                 .andExpect(jsonPath("$.code").value("VERSION_CONFLICT"));
 
         close(qualityToken, id, 3).andExpect(status().isOk());
+    }
+
+    @Test
+    void 종료_조건_조회_후_자동_보류_제품이_연결되면_종료_갱신을_차단한다() {
+        Long id = createIncident("M01", "REVIEWED");
+        Incident snapshot = incidentMapper.findById(id).orElseThrow();
+        assertThat(incidentMapper.countHeldProducts(id)).isZero();
+
+        linkProduct(id, "M01", "HOLD");
+
+        assertThat(incidentMapper.close(snapshot, quality.getId(), "조치 완료")).isZero();
+        assertThat(incidentMapper.findById(id).orElseThrow().getStatus()).isEqualTo(snapshot.getStatus());
     }
 
     private void expectConflict(Long id, String message) throws Exception {
