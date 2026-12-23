@@ -1,5 +1,6 @@
 package com.lineye.lineye_be.ingest.service;
 
+import com.lineye.lineye_be.alert.service.RunAlertService;
 import com.lineye.lineye_be.global.error.BusinessException;
 import com.lineye.lineye_be.global.error.ErrorCode;
 import com.lineye.lineye_be.ingest.dto.*;
@@ -25,6 +26,7 @@ public class IngestService {
     private final ApiKeyService apiKeyService;
     private final JsonMapper jsonMapper;
     private final SpcService spcService;
+    private final RunAlertService runAlertService;
 
     @Transactional
     public boolean ingest(
@@ -98,6 +100,8 @@ public class IngestService {
                     request.eventId(),
                     spcResult
             );
+
+            runAlertService.createAlerts(request, spcResult);
 
             ingestMapper.updateLastSeen(request.machineId());
 

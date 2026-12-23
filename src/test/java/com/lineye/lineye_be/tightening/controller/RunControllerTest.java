@@ -424,7 +424,14 @@ class RunControllerTest {
                         contains("NOT_EVALUATED", "NOT_EVALUATED", "NOT_EVALUATED")))
                 .andExpect(jsonPath("$.evaluations[*].mrSignal").value(
                         contains("NOT_EVALUATED", "NOT_EVALUATED", "NOT_EVALUATED")))
-                .andExpect(jsonPath("$.alerts").isEmpty());
+                .andExpect(jsonPath("$.alerts.length()").value(2))
+                .andExpect(jsonPath("$.alerts[0].type").value("NOK"))
+                .andExpect(jsonPath("$.alerts[0].runId").value(id))
+                .andExpect(jsonPath("$.alerts[0].metrics").isEmpty())
+                .andExpect(jsonPath("$.alerts[1].type").value("NOT_EVALUATED"))
+                .andExpect(jsonPath("$.alerts[1].runId").value(id))
+                .andExpect(jsonPath("$.alerts[1].metrics").value(
+                        contains("FINAL_TORQUE", "FINAL_ANGLE", "TOTAL_TIME")));
 
         assertThat(jdbcTemplate.queryForObject(
                 "SELECT COUNT(*) FROM tightening_step WHERE run_id = ?", Long.class, id)).isEqualTo(4);
