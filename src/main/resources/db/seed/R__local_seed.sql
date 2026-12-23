@@ -526,19 +526,19 @@ ON DUPLICATE KEY
            time_sec  = src.time_sec;
 
 -- SPC 기준선: 프로그램 S04_STANDARD, 좌우 같은 값. UCL/LCL = CL ± 2.66 × MR평균, MR UCL = 3.267 × MR평균
-INSERT INTO spc_baseline (id, program_key, position, metric, version, sample_count, center_line, mr_mean,
+INSERT INTO spc_baseline (program_key, position, metric, version, sample_count, center_line, mr_mean,
                           i_ucl, i_lcl, mr_ucl, sample_manifest, created_at)
-    VALUES (1, 'S04_STANDARD', 'L', 'FINAL_TORQUE', 1, 200, 1.404000, 0.007500, 1.423950, 1.384050, 0.024503,
+    VALUES ('S04_STANDARD', 'L', 'FINAL_TORQUE', 1, 200, 1.404000, 0.007500, 1.423950, 1.384050, 0.024503,
             'seed: 정상 기준 표본 200개(가상)', '2026-12-15 09:00:00+09:00'),
-           (2, 'S04_STANDARD', 'L', 'FINAL_ANGLE', 1, 200, 110.200000, 0.600000, 111.796000, 108.604000, 1.960200,
+           ('S04_STANDARD', 'L', 'FINAL_ANGLE', 1, 200, 110.200000, 0.600000, 111.796000, 108.604000, 1.960200,
             'seed: 정상 기준 표본 200개(가상)', '2026-12-15 09:00:00+09:00'),
-           (3, 'S04_STANDARD', 'L', 'TOTAL_TIME', 1, 200, 1.805000, 0.012000, 1.836920, 1.773080, 0.039204,
+           ('S04_STANDARD', 'L', 'TOTAL_TIME', 1, 200, 1.805000, 0.012000, 1.836920, 1.773080, 0.039204,
             'seed: 정상 기준 표본 200개(가상)', '2026-12-15 09:00:00+09:00'),
-           (4, 'S04_STANDARD', 'R', 'FINAL_TORQUE', 1, 200, 1.404000, 0.007500, 1.423950, 1.384050, 0.024503,
+           ('S04_STANDARD', 'R', 'FINAL_TORQUE', 1, 200, 1.404000, 0.007500, 1.423950, 1.384050, 0.024503,
             'seed: 정상 기준 표본 200개(가상)', '2026-12-15 09:00:00+09:00'),
-           (5, 'S04_STANDARD', 'R', 'FINAL_ANGLE', 1, 200, 110.200000, 0.600000, 111.796000, 108.604000, 1.960200,
+           ('S04_STANDARD', 'R', 'FINAL_ANGLE', 1, 200, 110.200000, 0.600000, 111.796000, 108.604000, 1.960200,
             'seed: 정상 기준 표본 200개(가상)', '2026-12-15 09:00:00+09:00'),
-           (6, 'S04_STANDARD', 'R', 'TOTAL_TIME', 1, 200, 1.805000, 0.012000, 1.836920, 1.773080, 0.039204,
+           ('S04_STANDARD', 'R', 'TOTAL_TIME', 1, 200, 1.805000, 0.012000, 1.836920, 1.773080, 0.039204,
             'seed: 정상 기준 표본 200개(가상)', '2026-12-15 09:00:00+09:00') AS new
 ON DUPLICATE KEY
     UPDATE sample_count    = new.sample_count,

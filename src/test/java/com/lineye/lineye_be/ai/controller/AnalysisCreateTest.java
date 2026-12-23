@@ -64,19 +64,20 @@ class AnalysisCreateTest {
     // M06에 대응 건(IN_PROGRESS)과 왼쪽 작업 1건(토크 1.45), 토크 기준
     @BeforeEach
     void setUp() {
+        jdbcTemplate.update("UPDATE machine SET program_key = 'S04_TEST' WHERE id = 'M06'");
         productionToken = tokenService.createAccessToken(createMember("anc01", Role.PRODUCTION));
         qualityToken = tokenService.createAccessToken(createMember("anc02", Role.QUALITY));
         openIncidentId = insertIncident("M06", "IN_PROGRESS");
         jdbcTemplate.update("""
                 INSERT INTO spc_baseline (program_key, position, metric, version, sample_count, center_line,
                                           mr_mean, i_ucl, i_lcl, mr_ucl, sample_manifest)
-                VALUES ('S04_STANDARD', 'L', 'FINAL_TORQUE', 1, 200, 1.404, 0.0075, 1.42395, 1.38405, 0.024503, 'test')""");
+                VALUES ('S04_TEST', 'L', 'FINAL_TORQUE', 1, 200, 1.404, 0.0075, 1.42395, 1.38405, 0.024503, 'test')""");
         jdbcTemplate.update("INSERT INTO product (id, machine_id) VALUES ('AI-NEW-1', 'M06')");
         jdbcTemplate.update("""
                         INSERT INTO tightening_run (event_id, machine_id, product_id, sequence, position, mode, program_key,
                                                     started_at, ended_at, result, final_torque_nm, final_angle_deg,
                                                     total_time_sec, spc_status, payload_hash)
-                        VALUES (?, 'M06', 'AI-NEW-1', 1, 'L', 'PRODUCTION', 'S04_STANDARD',
+                        VALUES (?, 'M06', 'AI-NEW-1', 1, 'L', 'PRODUCTION', 'S04_TEST',
                                 '2026-12-18 09:00:00+09:00', '2026-12-18 09:00:01+09:00', 'OK', 1.45, 110, 1.8, 'ABNORMAL', 'test')""",
                 UUID.randomUUID().toString());
     }
