@@ -90,6 +90,18 @@ docker compose down -v        # 볼륨까지 삭제 → 다음 서버 실행 시
 docker compose up -d
 ```
 
+### 예시 데이터 없이 시작하기
+
+```powershell
+.\mvnw.cmd spring-boot:run "-Dspring-boot.run.profiles=local,empty"
+```
+
+- `empty`를 `local`과 함께 켜면 계정, 설비와 API Key, SPC 기준값만 남기고 나머지 기록을 비운 뒤 시작합니다. IntelliJ는 Active profiles에 `local,empty`를
+  적습니다.
+- 켤 때마다 지워지고 되돌릴 수 없습니다. 이어서 쓸 때는 `local`로만 켭니다.
+- 설비 프로그램(LINEYE-equipment)도 끄고 `data/runtime`을 지운 뒤 다시 켭니다. 그대로 두면 화면에는 정지로 나오는데 결과가 계속 들어옵니다.
+- 예시 데이터를 다시 넣으려면 위 "DB 초기화"를 합니다. 이때는 직접 만든 계정과 설비 API Key도 지워집니다.
+
 ## 인증 (JWT)
 
 | API                         | 하는 일     | 요청                        | 응답                                                |
@@ -121,8 +133,8 @@ docker compose up -d
 
 ### 설비 상세 (로그인 필요)
 
-| API | 하는 일 | 요청 | 응답 |
-|-----|---------|------|------|
+| API                         | 하는 일        | 요청                  | 응답                                                             |
+|-----------------------------|----------------|-----------------------|------------------------------------------------------------------|
 | `GET /api/v1/machines/{id}` | 설비 상세 조회 | Path `id` (예: `M01`) | 200 `{id, name, reportedState, reportedAt, lastSeenAt, version}` |
 
 - 생산·품질 담당자 모두 사용자 JWT(`Authorization: Bearer {accessToken}`)로 조회합니다. 설비 API Key로 호출하는 수집 API와 별개입니다.
@@ -152,22 +164,29 @@ Authorization: Bearer {accessToken}
 
 ### 시험 가동 조회 (로그인 필요)
 
-| API | 하는 일 | 요청 | 응답 |
-|-----|---------|------|------|
-| `GET /api/v1/machines/{id}/test-sessions` | 시험 가동 목록 (A39) | Query `alertId, page, size` | 200 `{items, page, size, total}` |
-| `GET /api/v1/machines/{id}/test-sessions/{testSessionId}` | 시험 가동 상세 (A38) | Path 설비 ID·시험 ID | 200 `{session, status, targetCount, completedCount, okCount, spcAbnormalCount, unevaluatedCount, checks, beforeAfter, eligibleForResume}` |
+| API                                                       | 하는 일              | 요청                        | 응답                                                                                                                                      |
+|-----------------------------------------------------------|----------------------|-----------------------------|-------------------------------------------------------------------------------------------------------------------------------------------|
+| `GET /api/v1/machines/{id}/test-sessions`                 | 시험 가동 목록 (A39) | Query `alertId, page, size` | 200 `{items, page, size, total}`                                                                                                          |
+| `GET /api/v1/machines/{id}/test-sessions/{testSessionId}` | 시험 가동 상세 (A38) | Path 설비 ID·시험 ID        | 200 `{session, status, targetCount, completedCount, okCount, spcAbnormalCount, unevaluatedCount, checks, beforeAfter, eligibleForResume}` |
 
 - 생산·품질 담당자 모두 사용자 JWT로 조회합니다. 설비 API Key는 사용할 수 없습니다.
 - `alertId`는 개별 경보가 아닌 대응 건(incident) ID입니다. 목록은 설비별로 나누고 `createdAt DESC, id DESC`로 정렬합니다.
 - `page`는 0부터, `size`는 기본 20·최대 100입니다. 공통 페이지 규칙대로 음수 page는 0, 0 이하 size는 20으로 처리합니다.
-- 목록 항목은 `{id, alertId, status, targetCount, completedCount, okCount, spcAbnormalCount, unevaluatedCount, startedAt, endedAt, eligibleForResume}`입니다. ID는 문자열입니다.
-- `status`는 저장된 `PENDING`, `RUNNING`, `PASSED`, `FAILED`, `CANCELLED`를 그대로 반환합니다. 건수는 해당 설비·시험의 TEST 체결 결과만 셉니다. 조회로 상태를 다시 판정하지 않습니다.
-- 상세의 `session`은 `{id, alertId, startedAt, endedAt}`이며, `checks`는 DB에 저장된 `{name, passed, detail}` 배열입니다. 아직 판정이 없으면 빈 배열입니다.
-- `beforeAfter`는 `finalTorqueNm`, `finalAngleDeg`, `totalTimeSec` 각각 `{before, after}`를 반환합니다. 비교 기준은 시험 시작 시각(시작 전이면 생성 시각)입니다.
-  - `before`: 기준 시각 **이전**의 같은 설비 PRODUCTION 결과 중 최신 `targetCount`건의 평균입니다. 실제 외부 조치 완료 시각을 수집하는 기능이 없어 이 구간을 비교용 조치 전 표본으로 정의합니다.
-  - `after`: 해당 시험의 TEST 결과 전체 평균입니다. 진행 중이면 지금까지 수집된 결과를 사용합니다. 다른 시험과 다른 설비는 제외합니다.
-  - 각 지표의 결측값은 평균에서 제외하고, 값이 전혀 없으면 `null`입니다. 0으로 대체하지 않습니다.
-- `eligibleForResume`은 **해당 시험이 지금 START의 근거로 사용 가능한지**를 나타냅니다. 설비가 STOPPED이고 대기 명령·진행 중 시험이 없으며, 현재 열린 REVIEWED 대응 건의 마지막 시험이 PASSED·정지 확인·마지막 경보 이후 종료 조건을 충족해야 true입니다. 시험 통과 조건은 기존 START 검증과 공유합니다.
+- 목록 항목은
+  `{id, alertId, status, targetCount, completedCount, okCount, spcAbnormalCount, unevaluatedCount, startedAt, endedAt, eligibleForResume}`
+  입니다. ID는 문자열입니다.
+- `status`는 저장된 `PENDING`, `RUNNING`, `PASSED`, `FAILED`, `CANCELLED`를 그대로 반환합니다. 건수는 해당 설비·시험의 TEST 체결 결과만 셉니다. 조회로 상태를
+  다시 판정하지 않습니다.
+- 상세의 `session`은 `{id, alertId, startedAt, endedAt}`이며, `checks`는 DB에 저장된 `{name, passed, detail}` 배열입니다. 아직 판정이 없으면 빈
+  배열입니다.
+- `beforeAfter`는 `finalTorqueNm`, `finalAngleDeg`, `totalTimeSec` 각각 `{before, after}`를 반환합니다. 비교 기준은 시험 시작 시각(시작 전이면 생성
+  시각)입니다.
+    - `before`: 기준 시각 **이전**의 같은 설비 PRODUCTION 결과 중 최신 `targetCount`건의 평균입니다. 실제 외부 조치 완료 시각을 수집하는 기능이 없어 이 구간을 비교용 조치 전
+      표본으로 정의합니다.
+    - `after`: 해당 시험의 TEST 결과 전체 평균입니다. 진행 중이면 지금까지 수집된 결과를 사용합니다. 다른 시험과 다른 설비는 제외합니다.
+    - 각 지표의 결측값은 평균에서 제외하고, 값이 전혀 없으면 `null`입니다. 0으로 대체하지 않습니다.
+- `eligibleForResume`은 **해당 시험이 지금 START의 근거로 사용 가능한지**를 나타냅니다. 설비가 STOPPED이고 대기 명령·진행 중 시험이 없으며, 현재 열린 REVIEWED 대응 건의
+  마지막 시험이 PASSED·정지 확인·마지막 경보 이후 종료 조건을 충족해야 true입니다. 시험 통과 조건은 기존 START 검증과 공유합니다.
 - 존재하지 않는 설비·시험 및 다른 설비의 시험 상세는 404입니다. 기존 설비의 검색 결과가 없으면 빈 목록·total 0을 반환합니다. 잘못된 alertId·ID 형식은 400, 미인증은 401입니다.
 - GET은 시험 상태·저장된 판정·설비 상태·최근 통신 시각을 변경하지 않습니다.
 - 조회 후 상태가 달라질 수 있으므로 START 등록 시 제어 API가 다시 검증합니다.
@@ -182,18 +201,21 @@ Authorization: Bearer {accessToken}
 
 ### 체결 결과 목록 (로그인 필요)
 
-| API | 하는 일 | 요청 | 응답 |
-|-----|---------|------|------|
+| API                | 하는 일             | 요청                                                                                         | 응답                             |
+|--------------------|---------------------|----------------------------------------------------------------------------------------------|----------------------------------|
 | `GET /api/v1/runs` | 체결 결과 목록 조회 | Query `machineId, productId, runId, position, result, spcStatus, mode, from, to, page, size` | 200 `{items, page, size, total}` |
 
 - 생산·품질 담당자 모두 사용자 JWT(`Authorization: Bearer {accessToken}`)로 조회합니다. 미인증 요청은 401이며 설비 API Key로 대신할 수 없습니다.
 - `machineId=M01`이면 M01 결과만 조회합니다. 생략하면 전체 설비를 조회합니다. `productId`와 `runId`는 정확히 일치하는 값으로 검색합니다.
 - `mode` 기본값은 `PRODUCTION`입니다. 시험 가동 결과는 `mode=TEST`로 별도 조회합니다.
-- `position`은 `L`/`R`, `result`는 `OK`/`NOK`, `spcStatus`는 `NORMAL`/`ABNORMAL`/`NOT_EVALUATED`입니다. 잘못된 값은 400 `INVALID_INPUT`입니다.
+- `position`은 `L`/`R`, `result`는 `OK`/`NOK`, `spcStatus`는 `NORMAL`/`ABNORMAL`/`NOT_EVALUATED`입니다. 잘못된 값은 400
+  `INVALID_INPUT`입니다.
 - 기간은 체결 종료 시각(`endedAt`) 기준 `[from, to)`입니다. ISO 8601 시각을 사용하며 URL에 직접 넣는 `+`는 `%2B`로 인코딩합니다(axios `params`는 자동 처리).
 - 정렬은 `endedAt DESC, runId DESC`입니다. `page`는 0부터, `size` 기본값은 20이고 최대 100입니다. 음수 page는 0, 0 이하 size는 20으로 처리합니다.
 - `total`은 페이지 크기와 관계없이 검색 조건에 맞는 전체 결과 수입니다. 결과가 없으면 `items: []`, `total: 0`입니다.
-- 각 항목은 `{runId, machineId, productId, sequence, position, mode, testSessionId, startedAt, endedAt, receivedAt, result, finalTorqueNm, finalAngleDeg, totalTimeSec, spcStatus}`입니다. `runId`는 수집 시 보낸 `eventId`이며, `testSessionId`는 문자열 또는 `null`입니다.
+- 각 항목은
+  `{runId, machineId, productId, sequence, position, mode, testSessionId, startedAt, endedAt, receivedAt, result, finalTorqueNm, finalAngleDeg, totalTimeSec, spcStatus}`
+  입니다. `runId`는 수집 시 보낸 `eventId`이며, `testSessionId`는 문자열 또는 `null`입니다.
 - 측정값은 숫자 또는 `null`입니다. 결측값을 0으로 바꾸지 않습니다. SPC 상태는 DB의 저장값을 반환하며, 현재 수집 API로 저장한 결과는 `NOT_EVALUATED`입니다.
 - 조회는 데이터를 저장하거나 변경하지 않습니다. DB 저장은 설비의 `POST /api/v1/ingest/runs`가 담당합니다.
 
@@ -207,25 +229,26 @@ Authorization: Bearer {accessToken}
 프론트 호출 예시 (로그인 응답의 `accessToken` 사용):
 
 ```javascript
-const { data } = await axios.get('/api/v1/runs', {
-  params: { machineId: 'M01', page: 0, size: 20 },
-  headers: { Authorization: `Bearer ${accessToken}` }
+const {data} = await axios.get('/api/v1/runs', {
+    params: {machineId: 'M01', page: 0, size: 20},
+    headers: {Authorization: `Bearer ${accessToken}`}
 });
 // data.items를 화면 목록으로 표시하고 data.total로 페이지 수를 계산합니다.
 ```
 
-화면 갱신 시 같은 조건으로 다시 조회해 최신 페이지를 교체합니다. 새 결과가 추가되면 페이지 위치가 달라질 수 있으므로 폴링 결과를 기존 목록에 그대로 누적하지 않습니다. 프론트 개발 서버가 다른 포트라면 `/api` 요청을 백엔드로 전달하는 개발 프록시 설정이 필요합니다.
+화면 갱신 시 같은 조건으로 다시 조회해 최신 페이지를 교체합니다. 새 결과가 추가되면 페이지 위치가 달라질 수 있으므로 폴링 결과를 기존 목록에 그대로 누적하지 않습니다. 프론트 개발 서버가 다른 포트라면
+`/api` 요청을 백엔드로 전달하는 개발 프록시 설정이 필요합니다.
 
 자동 테스트 및 로컬 M01 조회 결과: [체결 결과 조회 API 검증](docs/run-query-test.md).
 
 ### 이상 대응 (로그인 필요)
 
-| API                                    | 하는 일             | 요청                                                              | 응답                                                                                     |
-|----------------------------------------|---------------------|-------------------------------------------------------------------|------------------------------------------------------------------------------------------|
-| `GET /api/v1/alerts`                   | 대응 건 목록        | Query `from, to, machineId, type, status, assigneeId, page, size` | 200 `{items, page, size, total}`                                                         |
+| API                                    | 하는 일             | 요청                                                              | 응답                                                                                                          |
+|----------------------------------------|---------------------|-------------------------------------------------------------------|---------------------------------------------------------------------------------------------------------------|
+| `GET /api/v1/alerts`                   | 대응 건 목록        | Query `from, to, machineId, type, status, assigneeId, page, size` | 200 `{items, page, size, total}`                                                                              |
 | `GET /api/v1/alerts/{id}`              | 대응 건 상세        | 없음                                                              | 200 `{incident, alerts, runs, relatedProductCount, responses, analyses, productionDecisions, allowedActions}` |
-| `POST /api/v1/alerts/{id}/claim`       | 접수 (생산 담당자)  | `{version}`                                                       | 200 `{incident}`                                                                         |
-| `GET /api/v1/alerts/{id}/related-runs` | 영향 가능 작업 후보 | Query `from, to, page, size`                                      | 200 `{items, total}`                                                                     |
+| `POST /api/v1/alerts/{id}/claim`       | 접수 (생산 담당자)  | `{version}`                                                       | 200 `{incident}`                                                                                              |
+| `GET /api/v1/alerts/{id}/related-runs` | 영향 가능 작업 후보 | Query `from, to, page, size`                                      | 200 `{items, total}`                                                                                          |
 
 - `/alerts/{id}`의 id는 개별 경보가 아니라 **대응 건** id입니다. 같은 설비의 끝나지 않은 대응 건 하나에 경보가 여러 개 묶입니다.
 - id는 숫자 문자열(`"2"`), `runId`는 UUID입니다. 시각은 `+09:00`이 붙은 ISO 8601이며, 주소에 직접 넣을 때 `+`는 `%2B`로 씁니다(axios `params`는 자동 변환).
@@ -314,9 +337,9 @@ const { data } = await axios.get('/api/v1/runs', {
 
 - 생산 지속 판단: 이상 경보에도 생산을 계속하기로 한 근거를 남깁니다. 설비가 실제 가동 중(`RUNNING`)일 때만 되고, 대응 건 상태와 제품 보류는 바뀌지 않습니다.
 - 종료는 아래가 모두 끝나야 합니다. 빠진 것이 있으면 409 `STATE_CONFLICT`이고, 무엇이 남았는지 `message`로 알려 줍니다.
-  1. 조치 보고가 승인됨 (대응 건 `REVIEWED`)
-  2. 시험 가동 통과(`test_session`의 `PASSED`) 또는 생산 지속 판단이 있음. **마지막 경보(`lastAt`) 이후 것만** 인정하므로, 새 경보가 오면 다시 시험하거나 판단해야 합니다.
-  3. 연결된 제품 중 보류(`HOLD`)인 것이 없음
+    1. 조치 보고가 승인됨 (대응 건 `REVIEWED`)
+    2. 시험 가동 통과(`test_session`의 `PASSED`) 또는 생산 지속 판단이 있음. **마지막 경보(`lastAt`) 이후 것만** 인정하므로, 새 경보가 오면 다시 시험하거나 판단해야 합니다.
+    3. 연결된 제품 중 보류(`HOLD`)인 것이 없음
 - 종료하면 `CLOSED`가 되고 종료 시각·종료자·사유가 남습니다. 이후 경보는 새 대응 건으로 묶입니다.
 - 둘 다 `reason`이 필수이고 성공하면 대응 건 `version`이 올라갑니다. 409 `VERSION_CONFLICT`(다른 사람이 먼저 바꿨거나 종료 직전에 새 경보가 붙음)면
   상세를 다시 불러옵니다. 생산 담당자는 403입니다.
