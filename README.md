@@ -35,6 +35,21 @@ docker compose ps             # STATUS가 healthy인지 확인
 ./mvnw test                   # Docker가 켜져 있어야 합니다 (Testcontainers)
 ```
 
+### 설비 API Key 등록 (필요할 때 한 번)
+
+DB를 켜 두고 기존 백엔드를 종료한 뒤, 백엔드 프로젝트 루트에서 실행합니다. M01 키가 이미 있다면 아래 명령으로 M02~M08만 한 번에 등록합니다.
+
+```powershell
+.\mvnw.cmd spring-boot:run "-Dspring-boot.run.profiles=local" "-Dspring-boot.run.arguments=--equipment.api-key.register-machine-id=M02,M03,M04,M05,M06,M07,M08"
+```
+
+- 콘솔에 설비 ID와 `API Key:`가 설비별로 출력되며 백엔드는 계속 실행됩니다.
+- 각 원본 키를 설비 프로젝트의 `config/equipment.local.json`에서 같은 ID의 `apiKey`에 넣습니다.
+- 기존 단일 ID(`...=M01`)도 지원합니다. 공백은 제거하며 빈 ID와 중복 ID는 거부합니다.
+- 대상 중 등록되지 않은 설비가 있으면 이번 요청의 키 변경 전체를 롤백하고 키를 출력하지 않습니다.
+- 지정한 설비에 기존 키가 있다면 교체됩니다. 일반 재시작에는 등록 인자를 빼고 위의 서버 실행 명령을 사용합니다.
+- 이 등록 기능은 `local` 프로필에서만 실행됩니다.
+
 ### DB 접속 정보 (로컬)
 
 | 항목            | 값               |
