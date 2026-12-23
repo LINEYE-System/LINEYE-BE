@@ -26,6 +26,7 @@ import java.time.OffsetDateTime;
 import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.contains;
 import static org.hamcrest.Matchers.nullValue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -177,6 +178,143 @@ class MachineControllerTest {
                 .andExpect(jsonPath("$.id").value("M02"))
                 .andExpect(jsonPath("$.reportedState").value("STOPPED"))
                 .andExpect(jsonPath("$.version").value(0));
+    }
+
+    @ParameterizedTest
+    @EnumSource(Role.class)
+    void A02는_생산과_품질_담당자에게_전체_설비를_반환한다(Role role) throws Exception {
+        String token = role == Role.QUALITY ? qualityToken : createToken(role);
+
+        machines(token)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.machines.length()").value(8))
+                .andExpect(jsonPath("$.machines[*].id").value(
+                        contains("M01", "M02", "M03", "M04", "M05", "M06", "M07", "M08")))
+                .andExpect(jsonPath("$.machines[0].name").value("1호기"))
+                .andExpect(jsonPath("$.machines[0].reportedState").value("STOPPED"))
+                .andExpect(jsonPath("$.machines[0].version").value(0))
+                .andExpect(jsonPath("$.machines[7].name").value("8호기"));
+    }
+
+    @Test
+    void A02는_새로_등록된_설비까지_ID_오름차순으로_조회한다() throws Exception {
+        jdbcTemplate.update("INSERT INTO machine (id, name) VALUES (?, ?), (?, ?)",
+                "M09", "9호기", "M00", "0호기");
+
+        machines(qualityToken)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.machines.length()").value(10))
+                .andExpect(jsonPath("$.machines[*].id").value(
+                        contains("M00", "M01", "M02", "M03", "M04", "M05", "M06", "M07", "M08", "M09")))
+                .andExpect(jsonPath("$.machines[0].name").value("0호기"))
+                .andExpect(jsonPath("$.machines[9].name").value("9호기"));
+    }
+
+    @Test
+    void A02는_설비별_상태와_시각을_반환하고_조회로_DB를_변경하지_않는다() throws Exception {
+        OffsetDateTime reportedAt = OffsetDateTime.parse("2026-12-22T10:00:00+09:00");
+        OffsetDateTime lastSeenAt = OffsetDateTime.parse("2026-12-22T10:00:05+09:00");
+        jdbcTemplate.update("""
+                UPDATE machine
+                SET name = '목록 조회 설비', reported_state = 'RUNNING',
+                    reported_at = ?, last_seen_at = ?, version = 7
+                WHERE id = 'M01'
+                """, reportedAt, lastSeenAt);
+        jdbcTemplate.update("""
+                UPDATE machine
+                SET reported_state = 'FAULT_STOPPED', version = 2
+                WHERE id = 'M02'
+                """);
+
+        for (int i = 0; i < 2; i++) {
+            String body = machines(qualityToken)
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.machines[0].id").value("M01"))
+                    .andExpect(jsonPath("$.machines[0].name").value("목록 조회 설비"))
+                    .andExpect(jsonPath("$.machines[0].reportedState").value("RUNNING"))
+                    .andExpect(jsonPath("$.machines[0].version").value(7))
+                    .andExpect(jsonPath("$.machines[1].id").value("M02"))
+                    .andExpect(jsonPath("$.machines[1].reportedState").value("FAULT_STOPPED"))
+                    .andExpect(jsonPath("$.machines[1].version").value(2))
+                    .andExpect(jsonPath("$.machines[2].id").value("M03"))
+                    .andExpect(jsonPath("$.machines[2].reportedAt").value(nullValue()))
+                    .andExpect(jsonPath("$.machines[2].lastSeenAt").value(nullValue()))
+                    .andExpect(jsonPath("$.machines[0].apiKeyHash").doesNotExist())
+                    .andExpect(jsonPath("$.machines[0].api_key_hash").doesNotExist())
+                    .andExpect(jsonPath("$.machines[0].apiKey").doesNotExist())
+                    .andReturn().getResponse().getContentAsString();
+
+            var response = jsonMapper.readTree(body);
+            assertThat(response.size()).isEqualTo(1);
+            var machine = response.get("machines").get(0);
+            assertThat(machine.size()).isEqualTo(6);
+            assertThat(OffsetDateTime.parse(machine.get("reportedAt").asString()).toInstant())
+                    .isEqualTo(reportedAt.toInstant());
+            assertThat(OffsetDateTime.parse(machine.get("lastSeenAt").asString()).toInstant())
+                    .isEqualTo(lastSeenAt.toInstant());
+        }
+
+        OffsetDateTime storedLastSeenAt = jdbcTemplate.queryForObject(
+                "SELECT last_seen_at FROM machine WHERE id = 'M01'",
+                (rs, rowNum) -> rs.getObject(1, OffsetDateTime.class));
+        assertThat(storedLastSeenAt.toInstant()).isEqualTo(lastSeenAt.toInstant());
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT version FROM machine WHERE id = 'M01'", Integer.class)).isEqualTo(7);
+    }
+
+    @Test
+    void A02는_START와_STOP_ACK_이후_해당_설비의_변경된_상태를_반환한다() throws Exception {
+        String startId = createCommand("START", 0);
+
+        machines(qualityToken)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.machines[0].reportedState").value("STOPPED"))
+                .andExpect(jsonPath("$.machines[0].version").value(0));
+
+        acknowledge(startId, "RUNNING", "2026-12-22T10:00:00+09:00");
+        machines(qualityToken)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.machines[0].reportedState").value("RUNNING"))
+                .andExpect(jsonPath("$.machines[0].reportedAt").isString())
+                .andExpect(jsonPath("$.machines[0].lastSeenAt").isString())
+                .andExpect(jsonPath("$.machines[0].version").value(1))
+                .andExpect(jsonPath("$.machines[1].reportedState").value("STOPPED"))
+                .andExpect(jsonPath("$.machines[1].version").value(0));
+
+        String stopId = createCommand("STOP", 1);
+        acknowledge(stopId, "STOPPED", "2026-12-22T10:01:00+09:00");
+
+        machines(qualityToken)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.machines[0].reportedState").value("STOPPED"))
+                .andExpect(jsonPath("$.machines[0].version").value(2))
+                .andExpect(jsonPath("$.machines[1].version").value(0));
+    }
+
+    @Test
+    void A02는_등록된_설비가_없으면_빈_목록을_반환한다() throws Exception {
+        jdbcTemplate.update("DELETE FROM machine");
+
+        machines(qualityToken)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.machines").isArray())
+                .andExpect(jsonPath("$.machines").isEmpty());
+    }
+
+    @Test
+    void A02는_회원_JWT가_없는_요청에_401을_반환한다() throws Exception {
+        mockMvc.perform(get("/api/v1/machines"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("UNAUTHENTICATED"));
+
+        mockMvc.perform(get("/api/v1/machines")
+                        .header("X-API-Key", m01ApiKey))
+                .andExpect(status().isUnauthorized());
+    }
+
+    private ResultActions machines(String token) throws Exception {
+        return mockMvc.perform(get("/api/v1/machines")
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + token));
     }
 
     private ResultActions detail(String machineId, String token) throws Exception {

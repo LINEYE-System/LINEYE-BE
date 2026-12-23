@@ -27,4 +27,17 @@
         WHERE api_key_hash = #{apiKeyHash}
     </select>
 
+    <select id="findAllMachines"
+            resultType="com.lineye.lineye_be.machine.dto.MachineDetailResponse">
+
+        SELECT id,
+        name,
+        reported_state,
+        reported_at,
+        last_seen_at,
+        version
+        FROM machine
+        ORDER BY id ASC
+
+    </select>
 </mapper>
