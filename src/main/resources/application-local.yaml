@@ -4,3 +4,14 @@ spring:
     import: optional:file:.env[.properties]
   flyway:
     locations: classpath:db/migration,classpath:db/seed
+---
+# local,empty로 켜면 계정·설비 키·SPC 기준값만 남기고 비운 뒤 시작한다
+spring:
+  config:
+    activate:
+      on-profile: empty
+  sql:
+    init:
+      mode: always
+      encoding: UTF-8
+      data-locations: classpath:db/reset/local_reset.sql
