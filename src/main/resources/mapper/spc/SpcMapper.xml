@@ -4,11 +4,64 @@
 
 <mapper namespace="com.lineye.lineye_be.spc.mapper.SpcMapper">
 
+    <select id="findProgramKey" resultType="string">
+        SELECT program_key
+        FROM machine
+        WHERE id = #{machineId}
+    </select>
+
+    <!-- 현재 관리한계와 같은 기준으로 평가된 최근 점을 작업 순서대로 반환한다. -->
+    <select id="findChartPoints"
+            resultType="com.lineye.lineye_be.spc.dto.SpcChartResponse$Point">
+
+        SELECT recent.run_id,
+               recent.value,
+               recent.mr,
+               CASE recent.i_signal
+                   WHEN 'ABNORMAL' THEN TRUE
+                   WHEN 'NORMAL' THEN FALSE
+                   ELSE NULL
+               END AS i_signal,
+               CASE recent.mr_signal
+                   WHEN 'ABNORMAL' THEN TRUE
+                   WHEN 'NORMAL' THEN FALSE
+                   ELSE NULL
+               END AS mr_signal
+        FROM (
+            SELECT r.event_id AS run_id,
+                   r.sequence,
+                   e.value,
+                   e.mr_value AS mr,
+                   e.i_signal,
+                   e.mr_signal
+            FROM tightening_run r
+            JOIN spc_evaluation e ON e.run_id = r.event_id
+            WHERE r.machine_id = #{machineId}
+              AND r.program_key = #{programKey}
+              AND r.position = #{condition.position}
+              AND r.mode = #{condition.mode}
+              AND e.metric = #{condition.metric}
+              AND e.baseline_id = #{baselineId}
+            <if test="condition.from != null">
+                AND r.ended_at &gt;= #{condition.from}
+            </if>
+            <if test="condition.to != null">
+                AND r.ended_at &lt; #{condition.to}
+            </if>
+            ORDER BY r.sequence DESC
+            LIMIT #{condition.limit}
+        ) recent
+        ORDER BY recent.sequence ASC
+
+    </select>
+
     <select id="findLatestBaselines"
             resultType="com.lineye.lineye_be.spc.dto.SpcBaseline">
 
         SELECT b.id,
                b.metric,
+               b.version,
+               b.center_line,
                b.i_lcl,
                b.i_ucl,
                b.mr_ucl
