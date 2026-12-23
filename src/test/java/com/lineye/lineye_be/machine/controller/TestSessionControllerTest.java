@@ -90,6 +90,11 @@ class TestSessionControllerTest {
         Trial trial = createTrial(0, null);
         assertSession(trial, "PENDING", false);
         assertThat(session(trial).get("target_count")).isEqualTo(10);
+        mockMvc.perform(get("/api/v1/machines/M01/test-sessions")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + qualityToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items[0].id").value(trial.sessionId().toString()))
+                .andExpect(jsonPath("$.items[0].status").value("PENDING"));
 
         poll().andExpect(status().isOk())
                 .andExpect(jsonPath("$.pendingCommands[0].commandId").value(trial.commandId()))
@@ -109,6 +114,13 @@ class TestSessionControllerTest {
         }
         poll().andExpect(jsonPath("$.pendingCommands").isEmpty());
         assertThat(countRuns(trial)).isEqualTo(9);
+        mockMvc.perform(get("/api/v1/machines/M01/test-sessions/{id}", trial.sessionId())
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + qualityToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("RUNNING"))
+                .andExpect(jsonPath("$.completedCount").value(9))
+                .andExpect(jsonPath("$.checks").isEmpty())
+                .andExpect(jsonPath("$.eligibleForResume").value(false));
 
         TighteningRunRequest last = normalRun(trial, 9);
         ingest(last).andExpect(status().isCreated());
@@ -129,6 +141,15 @@ class TestSessionControllerTest {
         assertMachine("STOPPED", 2);
         assertThat(session(trial).get("ended_at")).isNotNull();
         assertThat(jsonMapper.readTree((String) session(trial).get("checks")).size()).isEqualTo(5);
+        mockMvc.perform(get("/api/v1/machines/M01/test-sessions/{id}", trial.sessionId())
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + qualityToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.session.alertId").value(incidentId.toString()))
+                .andExpect(jsonPath("$.status").value("PASSED"))
+                .andExpect(jsonPath("$.completedCount").value(10))
+                .andExpect(jsonPath("$.okCount").value(10))
+                .andExpect(jsonPath("$.checks.length()").value(5))
+                .andExpect(jsonPath("$.eligibleForResume").value(true));
         ingest(last).andExpect(status().isOk());
         ingest(normalRun(trial, 10)).andExpect(status().isConflict());
         assertThat(countRuns(trial)).isEqualTo(10);
