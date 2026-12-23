@@ -1,6 +1,7 @@
 package com.lineye.lineye_be.ingest.mapper;
 
 import com.lineye.lineye_be.ingest.dto.*;
+import com.lineye.lineye_be.spc.dto.SpcStatus;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
 
@@ -33,7 +34,8 @@ public interface IngestMapper {
     void insertRun(
             @Param("request") TighteningRunRequest request,
             @Param("programKey") String programKey,
-            @Param("payloadHash") String payloadHash
+            @Param("payloadHash") String payloadHash,
+            @Param("spcStatus") SpcStatus spcStatus
     );
 
     void insertStep(

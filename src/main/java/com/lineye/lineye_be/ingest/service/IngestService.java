@@ -5,6 +5,8 @@ import com.lineye.lineye_be.global.error.ErrorCode;
 import com.lineye.lineye_be.ingest.dto.*;
 import com.lineye.lineye_be.ingest.mapper.IngestMapper;
 import com.lineye.lineye_be.machine.service.ApiKeyService;
+import com.lineye.lineye_be.spc.dto.SpcEvaluationResult;
+import com.lineye.lineye_be.spc.service.SpcService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
@@ -22,6 +24,7 @@ public class IngestService {
     private final IngestMapper ingestMapper;
     private final ApiKeyService apiKeyService;
     private final JsonMapper jsonMapper;
+    private final SpcService spcService;
 
     @Transactional
     public boolean ingest(
@@ -70,24 +73,36 @@ public class IngestService {
         validateTestSession(request);
 
         try {
+
+            SpcEvaluationResult spcResult =
+                    spcService.evaluate(request, programKey);
+
             saveProduct(request);
 
             ingestMapper.insertRun(
                     request,
                     programKey,
-                    payloadHash
+                    payloadHash,
+                    spcResult.status()
             );
 
             for (StepRequest step : request.steps()) {
+
                 ingestMapper.insertStep(
                         request.eventId(),
                         step
                 );
             }
 
+            spcService.saveEvaluations(
+                    request.eventId(),
+                    spcResult
+            );
+
             ingestMapper.updateLastSeen(request.machineId());
 
         } catch (DuplicateKeyException e) {
+
             throw new BusinessException(
                     ErrorCode.STATE_CONFLICT,
                     "체결 데이터의 고유 식별자가 충돌합니다."

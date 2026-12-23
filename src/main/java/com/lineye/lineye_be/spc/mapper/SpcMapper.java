@@ -5,6 +5,7 @@ import com.lineye.lineye_be.spc.dto.PreviousSpcValue;
 import com.lineye.lineye_be.spc.dto.SpcBaseline;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
+import com.lineye.lineye_be.spc.dto.SpcEvaluationResult.MetricEvaluation;
 
 import java.util.List;
 
@@ -19,5 +20,10 @@ public interface SpcMapper {
     List<PreviousSpcValue> findPreviousValues(
             @Param("request") TighteningRunRequest request,
             @Param("programKey") String programKey
+    );
+
+    void insertEvaluations(
+            @Param("runId") String runId,
+            @Param("evaluations") List<MetricEvaluation> evaluations
     );
 }

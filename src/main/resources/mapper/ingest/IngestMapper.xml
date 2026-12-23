@@ -88,7 +88,7 @@
         #{request.finalTorqueNm},
         #{request.finalAngleDeg},
         #{request.totalTimeSec},
-        'NOT_EVALUATED',
+        #{spcStatus},
         #{payloadHash}
         )
     </insert>
