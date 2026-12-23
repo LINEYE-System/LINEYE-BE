@@ -183,4 +183,16 @@ public class SpcService {
                 ? null
                 : value.setScale(6, RoundingMode.HALF_UP);
     }
+
+    @Transactional
+    public void saveEvaluations(
+            String runId,
+            SpcEvaluationResult result
+    ) {
+
+        spcMapper.insertEvaluations(
+                runId,
+                result.evaluations()
+        );
+    }
 }

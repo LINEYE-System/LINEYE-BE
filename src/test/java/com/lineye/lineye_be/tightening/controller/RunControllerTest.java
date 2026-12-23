@@ -131,12 +131,26 @@ class RunControllerTest {
                 .andExpect(jsonPath("$.items[0].runId").value(id))
                 .andExpect(jsonPath("$.items[0].sequence").value(42))
                 .andExpect(jsonPath("$.items[0].position").value("R"))
+                .andExpect(jsonPath("$.items[0].spcStatus").value("ABNORMAL"))
                 .andReturn().getResponse().getContentAsString();
         var item = jsonMapper.readTree(body).get("items").get(0);
         assertThat(OffsetDateTime.parse(item.get("endedAt").asString()).toInstant())
                 .isEqualTo(endedAt.toInstant());
         assertThat(jdbcTemplate.queryForObject(
                 "SELECT COUNT(*) FROM tightening_step WHERE run_id = ?", Long.class, id)).isEqualTo(1);
+
+
+        detail(id, qualityToken)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.run.spcStatus").value("ABNORMAL"))
+                .andExpect(jsonPath("$.evaluations.length()").value(3))
+                .andExpect(jsonPath("$.evaluations[*].metric").value(
+                        contains("FINAL_TORQUE", "FINAL_ANGLE", "TOTAL_TIME")))
+                .andExpect(jsonPath("$.evaluations[0].iSignal").value("NORMAL"))
+                .andExpect(jsonPath("$.evaluations[1].iSignal").value("ABNORMAL"))
+                .andExpect(jsonPath("$.evaluations[2].iSignal").value("ABNORMAL"))
+                .andExpect(jsonPath("$.evaluations[*].mrSignal").value(
+                        contains("NOT_EVALUATED", "NOT_EVALUATED", "NOT_EVALUATED")));
     }
 
     @Test
@@ -404,7 +418,12 @@ class RunControllerTest {
                 .andExpect(jsonPath("$.steps[3].torqueNm").value(nullValue()))
                 .andExpect(jsonPath("$.steps[3].angleDeg").value(nullValue()))
                 .andExpect(jsonPath("$.steps[3].timeSec").value(nullValue()))
-                .andExpect(jsonPath("$.evaluations").isEmpty())
+                .andExpect(jsonPath("$.run.spcStatus").value("NOT_EVALUATED"))
+                .andExpect(jsonPath("$.evaluations.length()").value(3))
+                .andExpect(jsonPath("$.evaluations[*].iSignal").value(
+                        contains("NOT_EVALUATED", "NOT_EVALUATED", "NOT_EVALUATED")))
+                .andExpect(jsonPath("$.evaluations[*].mrSignal").value(
+                        contains("NOT_EVALUATED", "NOT_EVALUATED", "NOT_EVALUATED")))
                 .andExpect(jsonPath("$.alerts").isEmpty());
 
         assertThat(jdbcTemplate.queryForObject(

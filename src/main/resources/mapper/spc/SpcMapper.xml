@@ -44,4 +44,36 @@
 
     </select>
 
+    <insert id="insertEvaluations">
+
+        INSERT INTO spc_evaluation (
+        run_id,
+        metric,
+        baseline_id,
+        value,
+        mr_value,
+        i_signal,
+        mr_signal,
+        reason
+        )
+        VALUES
+        <foreach collection="evaluations"
+                 item="evaluation"
+                 separator=",">
+
+            (
+            #{runId},
+            #{evaluation.metric},
+            #{evaluation.baselineId},
+            #{evaluation.value},
+            #{evaluation.mrValue},
+            #{evaluation.iSignal},
+            #{evaluation.mrSignal},
+            #{evaluation.reason}
+            )
+
+        </foreach>
+
+    </insert>
+
 </mapper>

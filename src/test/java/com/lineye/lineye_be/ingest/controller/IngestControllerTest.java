@@ -81,10 +81,28 @@ class IngestControllerTest {
         assertThat(run.get("mode")).isEqualTo("PRODUCTION");
         assertThat(run.get("result")).isEqualTo("OK");
         assertThat(run.get("program_key")).isEqualTo("S04_STANDARD");
-        assertThat(run.get("spc_status")).isEqualTo("NOT_EVALUATED");
+        assertThat(run.get("spc_status")).isEqualTo("NORMAL");
         assertThat((String) run.get("payload_hash")).hasSize(64);
         assertThat((BigDecimal) run.get("final_torque_nm"))
                 .isEqualByComparingTo("1.406");
+
+        List<Map<String, Object>> evaluations = jdbcTemplate.queryForList("""
+                SELECT e.metric, e.value, e.mr_value, e.i_signal, e.mr_signal, b.version
+                FROM spc_evaluation e
+                JOIN spc_baseline b ON b.id = e.baseline_id
+                WHERE e.run_id = ?
+                ORDER BY FIELD(e.metric, 'FINAL_TORQUE', 'FINAL_ANGLE', 'TOTAL_TIME')
+                """, eventId);
+
+        assertThat(evaluations).hasSize(3);
+        assertThat(evaluations).extracting(row -> row.get("metric"))
+                .containsExactly("FINAL_TORQUE", "FINAL_ANGLE", "TOTAL_TIME");
+        assertThat(evaluations).allSatisfy(row -> {
+            assertThat(row.get("version")).isEqualTo(2);
+            assertThat(row.get("i_signal")).isEqualTo("NORMAL");
+            assertThat(row.get("mr_signal")).isEqualTo("NOT_EVALUATED");
+            assertThat(row.get("mr_value")).isNull();
+        });
 
         assertThat(jdbcTemplate.queryForMap(
                 "SELECT last_seen_at FROM machine WHERE id = 'M01'"
@@ -96,9 +114,28 @@ class IngestControllerTest {
         Map<String, Object> request = createRequest();
 
         ingest(request).andExpect(status().isCreated());
+
+        List<Map<String, Object>> originalEvaluations = jdbcTemplate.queryForList(
+                "SELECT * FROM spc_evaluation WHERE run_id = ? ORDER BY metric",
+                request.get("eventId"));
+
+        // 동일한 데이터는 기준 버전이 바뀌어도 다시 평가하지 않는다.
+        jdbcTemplate.update("""
+                INSERT INTO spc_baseline (program_key, position, metric, version, sample_count,
+                    center_line, mr_mean, i_ucl, i_lcl, mr_ucl, sample_manifest)
+                VALUES ('S04_STANDARD', 'L', 'FINAL_TORQUE', 3, 10,
+                    1.25, 0.01, 1.30, 1.20, 0.03, 'test')
+                """);
+
         ingest(request)
                 .andExpect(status().isOk())
                 .andExpect(content().string(""));
+
+        assertThat(originalEvaluations).hasSize(3);
+        assertThat(jdbcTemplate.queryForList(
+                "SELECT * FROM spc_evaluation WHERE run_id = ? ORDER BY metric",
+                request.get("eventId"))).isEqualTo(originalEvaluations);
+        assertThat(spcStatus(request)).isEqualTo("NORMAL");
 
         assertThat(count(
                 "SELECT COUNT(*) FROM product WHERE id = ?", request.get("productId")
@@ -109,6 +146,86 @@ class IngestControllerTest {
         assertThat(count(
                 "SELECT COUNT(*) FROM tightening_step WHERE run_id = ?", request.get("eventId")
         )).isEqualTo(2);
+    }
+
+    @Test
+    void 장비_판정이_OK여도_I_관리한계를_초과하면_SPC_이상으로_저장한다() throws Exception {
+        Map<String, Object> request = createRequest();
+        request.put("finalTorqueNm", new BigDecimal("1.420000"));
+
+        ingest(request).andExpect(status().isCreated());
+
+        assertThat(spcStatus(request)).isEqualTo("ABNORMAL");
+        Map<String, Object> torque = evaluation(request, "FINAL_TORQUE");
+        assertThat((BigDecimal) torque.get("value")).isEqualByComparingTo("1.420000");
+        assertThat(torque.get("i_signal")).isEqualTo("ABNORMAL");
+        assertThat(torque.get("mr_signal")).isEqualTo("NOT_EVALUATED");
+        assertThat(evaluation(request, "FINAL_ANGLE").get("i_signal")).isEqualTo("NORMAL");
+        assertThat(evaluation(request, "TOTAL_TIME").get("i_signal")).isEqualTo("NORMAL");
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT result FROM tightening_run WHERE event_id = ?",
+                String.class, request.get("eventId"))).isEqualTo("OK");
+    }
+
+    @Test
+    void 연속_제품의_같은_체결_위치에서_MR을_계산해_결과를_저장한다() throws Exception {
+        Map<String, Object> left = createRequest();
+        left.put("finalTorqueNm", new BigDecimal("1.400"));
+
+        Map<String, Object> right = new LinkedHashMap<>(left);
+        right.put("eventId", UUID.randomUUID().toString());
+        right.put("position", "R");
+        right.put("sequence", 90002L);
+        right.put("finalTorqueNm", new BigDecimal("1.414"));
+        right.put("finalAngleDeg", new BigDecimal("73"));
+        right.put("totalTimeSec", new BigDecimal("1.72"));
+
+        Map<String, Object> nextLeft = createRequest();
+        nextLeft.put("sequence", 90003L);
+        nextLeft.put("finalTorqueNm", new BigDecimal("1.414"));
+
+        ingest(left).andExpect(status().isCreated());
+        ingest(right).andExpect(status().isCreated());
+        ingest(nextLeft).andExpect(status().isCreated());
+
+        assertThat(spcStatus(left)).isEqualTo("NORMAL");
+        assertThat(spcStatus(right)).isEqualTo("NORMAL");
+        assertThat(evaluation(left, "FINAL_TORQUE").get("mr_value")).isNull();
+        assertThat(evaluation(right, "FINAL_TORQUE").get("mr_value")).isNull();
+        assertThat(spcStatus(nextLeft)).isEqualTo("ABNORMAL");
+
+        Map<String, Object> torque = evaluation(nextLeft, "FINAL_TORQUE");
+        assertThat((BigDecimal) torque.get("mr_value")).isEqualByComparingTo("0.014");
+        assertThat(torque.get("i_signal")).isEqualTo("NORMAL");
+        assertThat(torque.get("mr_signal")).isEqualTo("ABNORMAL");
+
+        for (String metric : List.of("FINAL_ANGLE", "TOTAL_TIME")) {
+            Map<String, Object> item = evaluation(nextLeft, metric);
+            assertThat((BigDecimal) item.get("mr_value")).isEqualByComparingTo("0");
+            assertThat(item.get("mr_signal")).isEqualTo("NORMAL");
+        }
+    }
+
+    @Test
+    void SPC_기준값이_없어도_수집하고_미평가_결과를_저장한다() throws Exception {
+        jdbcTemplate.update("UPDATE machine SET program_key = 'NO_BASELINE' WHERE id = 'M01'");
+        Map<String, Object> request = createRequest();
+
+        ingest(request).andExpect(status().isCreated());
+
+        assertThat(spcStatus(request)).isEqualTo("NOT_EVALUATED");
+        List<Map<String, Object>> evaluations = jdbcTemplate.queryForList(
+                "SELECT * FROM spc_evaluation WHERE run_id = ?", request.get("eventId"));
+
+        assertThat(evaluations).hasSize(3);
+        assertThat(evaluations).allSatisfy(item -> {
+            assertThat(item.get("baseline_id")).isNull();
+            assertThat(item.get("value")).isNotNull();
+            assertThat(item.get("mr_value")).isNull();
+            assertThat(item.get("i_signal")).isEqualTo("NOT_EVALUATED");
+            assertThat(item.get("mr_signal")).isEqualTo("NOT_EVALUATED");
+            assertThat(item.get("reason")).isEqualTo("SPC 기준값 없음");
+        });
     }
 
     @Test
@@ -298,9 +415,32 @@ class IngestControllerTest {
         assertThat(run.get("result")).isEqualTo("NOK");
         assertThat(run.get("final_torque_nm")).isNull();
         assertThat(run.get("final_angle_deg")).isNull();
+
+        assertThat(spcStatus(request)).isEqualTo("NOT_EVALUATED");
+        for (String metric : List.of("FINAL_TORQUE", "FINAL_ANGLE")) {
+            Map<String, Object> item = evaluation(request, metric);
+            assertThat(item.get("value")).isNull();
+            assertThat(item.get("mr_value")).isNull();
+            assertThat(item.get("i_signal")).isEqualTo("NOT_EVALUATED");
+            assertThat(item.get("mr_signal")).isEqualTo("NOT_EVALUATED");
+            assertThat(item.get("reason")).isEqualTo("측정값 결측");
+        }
+        assertThat(evaluation(request, "TOTAL_TIME").get("i_signal")).isEqualTo("NORMAL");
         assertThat(count(
                 "SELECT COUNT(*) FROM tightening_step WHERE run_id = ?", request.get("eventId")
         )).isEqualTo(1);
+    }
+
+    private String spcStatus(Map<String, Object> request) {
+        return jdbcTemplate.queryForObject(
+                "SELECT spc_status FROM tightening_run WHERE event_id = ?",
+                String.class, request.get("eventId"));
+    }
+
+    private Map<String, Object> evaluation(Map<String, Object> request, String metric) {
+        return jdbcTemplate.queryForMap(
+                "SELECT * FROM spc_evaluation WHERE run_id = ? AND metric = ?",
+                request.get("eventId"), metric);
     }
 
     private ResultActions ingest(Map<String, Object> request) throws Exception {
