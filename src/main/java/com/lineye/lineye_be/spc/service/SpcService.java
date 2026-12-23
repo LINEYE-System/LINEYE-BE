@@ -1,8 +1,13 @@
 package com.lineye.lineye_be.spc.service;
 
+import com.lineye.lineye_be.global.error.BusinessException;
+import com.lineye.lineye_be.global.error.ErrorCode;
 import com.lineye.lineye_be.ingest.dto.TighteningRunRequest;
 import com.lineye.lineye_be.spc.dto.PreviousSpcValue;
 import com.lineye.lineye_be.spc.dto.SpcBaseline;
+import com.lineye.lineye_be.spc.dto.SpcChartCondition;
+import com.lineye.lineye_be.spc.dto.SpcChartResponse;
+import com.lineye.lineye_be.spc.dto.SpcChartResponse.Point;
 import com.lineye.lineye_be.spc.dto.SpcEvaluationResult;
 import com.lineye.lineye_be.spc.dto.SpcEvaluationResult.MetricEvaluation;
 import com.lineye.lineye_be.spc.dto.SpcMetric;
@@ -25,6 +30,41 @@ import java.util.Objects;
 public class SpcService {
 
     private final SpcMapper spcMapper;
+
+    @Transactional(readOnly = true)
+    public SpcChartResponse getChart(String machineId, SpcChartCondition condition) {
+        if (condition.from() != null && condition.to() != null
+                && !condition.from().isBefore(condition.to())) {
+            throw BusinessException.invalidField("from", "시작 시각은 끝 시각보다 앞이어야 합니다.");
+        }
+
+        String programKey = spcMapper.findProgramKey(machineId)
+                .orElseThrow(() -> new BusinessException(
+                        ErrorCode.NOT_FOUND, "등록되지 않은 설비입니다."));
+
+        SpcBaseline baseline = spcMapper.findLatestBaselines(programKey, condition.position())
+                .stream()
+                .filter(item -> item.metric() == condition.metric())
+                .findFirst()
+                .orElse(null);
+
+        if (baseline == null) {
+            return new SpcChartResponse(null, List.of(), 0);
+        }
+
+        List<Point> points = spcMapper.findChartPoints(
+                machineId, programKey, baseline.id(), condition);
+
+        long evaluatedCount = points.stream()
+                .filter(point -> point.iSignal() != null)
+                .count();
+
+        return new SpcChartResponse(
+                SpcChartResponse.Baseline.from(baseline),
+                points,
+                evaluatedCount
+        );
+    }
 
     @Transactional(readOnly = true)
     public SpcEvaluationResult evaluate(
